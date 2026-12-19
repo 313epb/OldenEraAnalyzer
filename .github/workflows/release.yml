@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: '3.12'
           architecture: x64
-      - run: python -m pip install --only-binary=:all: --target .viewer_deps -r requirements.txt
+      - run: 'python -m pip install --only-binary=:all: --target .viewer_deps -r requirements.txt'
       - run: python -m unittest test_capture test_journal
       - run: python -B build_portable.py
       - name: Publish verified Windows ZIP
