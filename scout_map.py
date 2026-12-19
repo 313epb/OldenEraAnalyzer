@@ -391,6 +391,16 @@ class Map(tk.Canvas):
             for part in parts:
                 self.guard_zones[part]=zone,guard
                 self.mapping[part]=('', 'Охрана')
+        if getattr(view,'current_cast',None) and view.segment and view.segment[0] in view.seen:
+            from scouting import spell_title
+            x,y=xy(view.segment[0])
+            r=badge*.58
+            self.create_oval(x-r,y-r,x+r,y+r,outline=LILAC,width=3,tags='map_magic')
+            x+=r*.84
+            y-=r*.84
+            for part in (self.create_oval(x-10,y-10,x+10,y+10,fill='#382557',outline=LILAC,tags='map_magic'),
+                         self.create_text(x,y,text='✦',fill='#ead7ff',font=('Segoe UI',12,'bold'),tags='map_magic')):
+                self.mapping[part]=('',spell_title(view.current_cast))
         for x,y,title in empty:
             r=max(3,min(7,scale*.37))
             mark=self.create_oval(x-r,y-r,x+r,y+r,fill=BASE,outline=GOLD,width=1,tags='city_slot')

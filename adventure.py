@@ -95,6 +95,14 @@ def worn(d,hero,preset,xp,active):
         _gear[hero]=(key,now,(equipment(d,hero),skills),stamp)
     return _gear[hero][2]
 
+def map_magic(hero):
+    used={}
+    for magic in items(q(q(hero+224)+16),limit=128):
+        sid,count,day=struct.unpack('<Qii',read(magic+16,16))
+        if count>0 and day>0:
+            used[string(sid)]=[count,day]
+    return used
+
 def snapshot(d):
     from fairplay import require_play
     require_play(d)
@@ -133,7 +141,7 @@ def snapshot(d):
         check(0<=preset<3)
         gear,skills=worn(d,hero,preset,xp,i==active)
         check(preset==integer(q(hero+248)+16))
-        heroes[str(i)]=dict(sid=string(sid),node=node,mp=mp,xp=xp,army=army,equipment=gear,preset=preset,skills=skills)
+        heroes[str(i)]=dict(sid=string(sid),node=node,mp=mp,xp=xp,army=army,equipment=gear,preset=preset,skills=skills,magic=map_magic(hero))
     resources=struct.unpack('<7Q',read(q(side+48)+16,56))
     res={key:integer(p+24) for key,p in zip(
         ('gold','wood','ore','gemstones','crystals','mercury','dust'),resources)}
