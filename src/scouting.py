@@ -444,19 +444,14 @@ class Scouting:
         for p,game,stamp,days in self.catalog:
             if game not in games:
                 title,seed=game
-                title='JC' if title=='Jebus Cross' else title
+                from factions import archive_heading
                 faction,hero=self.library.game_info(game,getattr(self,'entries',[]))
-                name=labels().get(faction+'_name',faction) if faction else '—'
-                parts=[title,name]
-                if hero and hero in labels():
-                    if self.game_font.measure(' · '.join([title,name,labels()[hero],seed[-5:]]))<=168:
-                        parts.append(labels()[hero])
-                parts.append(seed[-5:])
-                g=tree.insert('','end',image=self.emblems.get(faction) or '',text=' '+' · '.join(parts),open=True,tags=('game',))
+                heading=archive_heading(title,faction,hero,labels())
+                g=tree.insert('','end',image=self.emblems.get(faction) or '',text=' '+heading,open=True,tags=('game',))
                 games[game]=g
                 self.nodes[g]=[]
             group=games[game]
-            title=stamp+('  ✓' if p.stem.endswith('checked') else '')
+            title=stamp+' · '+game[1][-5:]+('  ✓' if p.stem.endswith('checked') else '')
             row=tree.insert(group,'end',text=title,open=True,tags=('run',))
             self.nodes[row]=[]
             for n in days:
@@ -535,6 +530,8 @@ class Scouting:
         self.network=self.records[0].get('network',False)
         if self.network:
             self.records[0]['zone']={r['point'][1] for r in self.records}
+        if self.records[0].get('multiplayer'):
+            self.records[0]['zone']={n for r in self.records for n in r['new']}
         self.zone=set(self.records[0]['zone'])
         self.mapstamp=self.atlas_stamp(path)
         atlas=json.loads(path.with_suffix('.map.json').read_bytes()) if self.mapstamp else {}
@@ -701,6 +698,8 @@ class Scouting:
         if self.network:detail='Свои взаимодействия'
         self.progress.config(text=f'{desc}   ·   {detail}')
         self.info.config(text=f"{self.records[0]['title']}   /   День {self.day}    ·    Разведано {len(self.seen)} из {len(self.zone)}  ({len(self.seen)/max(1,len(self.zone)):.1%})")
+        if self.records[0].get('multiplayer'):
+            self.info.config(text=f"{self.records[0]['title']} · День {self.day} · Сторона {self.records[0]['owner']+1} · Открыто {len(self.seen)} клеток")
         if self.network:
             side=self.records[0].get('owner')
             owner=f'Сторона {side+1}' if isinstance(side,int) else 'Только свои точки'

@@ -60,9 +60,13 @@ def record(b=0):
  session=Monitor()
  info=session.read() if key else None
  if key and (not info or info['key']!=key):return
- from fairplay import require_play
+ from fairplay import require_play,bind_session
+ if info and info.get('multiplayer'):
+    if not session.session.can_record() or info.get('owner')!=session.session.side:return
+    bind_session(session.session)
  from adventure import find as find_world
  world=find_world(info.get('day'),info.get('seed')) if info else None
+ if not world and info and info.get('multiplayer'):return
  require_play(world)
  view=find()
  require_play(world)
@@ -84,7 +88,7 @@ def record(b=0):
   while True:
    require_play(world)
    if end.ended() or (key and (session.read() or {}).get('key')!=key):
-    tracker.tick(view,cursor.seq)
+    if not info or not info.get('multiplayer'):tracker.tick(view,cursor.seq)
     if tracker.path.exists():export(folder)
     print('Battle ended',cursor.seq)
     break

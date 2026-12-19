@@ -1,6 +1,6 @@
 """Run locally during development. Changes during a build trigger another pass."""
 from pathlib import Path
-import msvcrt
+import msvcrt, os
 import subprocess
 import sys
 import time
@@ -9,10 +9,24 @@ ROOT=Path(__file__).resolve().parent
 WORK=ROOT/'work'
 
 def snapshot():
-    files=[*ROOT.glob('*.py'),ROOT/'README.md',ROOT/'requirements.txt',ROOT/'Analyzer.ico',ROOT/'Launcher.cs',ROOT/'.github/workflows/release.yml',*ROOT.glob('*.cmd'),*ROOT.glob('docs/*.png')]
-    for folder in (ROOT/'icons',ROOT/'.viewer_deps/PIL',*(ROOT/'.viewer_deps').glob('pillow-*.dist-info')):
-        files.extend(p for p in folder.rglob('*') if '__pycache__' not in p.parts)
-    return tuple(sorted((str(p),p.stat().st_mtime_ns) for p in files))
+    # Windows provides size and timestamps in directory entries. Avoid a stat per icon.
+    files=[]
+    def visit(folder,recursive=False):
+        with os.scandir(folder) as entries:
+            for e in entries:
+                if e.name=='__pycache__' or e.is_symlink():continue
+                if e.is_dir(follow_symlinks=False):
+                    if recursive and not getattr(e,'is_junction',lambda:False)():visit(e.path,True)
+                    continue
+                if folder==ROOT and not (e.name.endswith(('.py','.cmd')) or e.name in
+                        ('README.md','requirements.txt','Analyzer.ico','Launcher.cs')):continue
+                meta=e.stat(follow_symlinks=False)
+                files.append((e.path,meta.st_mtime_ns,meta.st_size))
+    visit(ROOT)
+    for folder in (ROOT/'docs',ROOT/'.github/workflows',ROOT/'icons',ROOT/'.viewer_deps/PIL',
+                   *(ROOT/'.viewer_deps').glob('pillow-*.dist-info')):
+        if folder.is_dir():visit(folder,True)
+    return tuple(sorted(files))
 
 def watch():
     last=None
