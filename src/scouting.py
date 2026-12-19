@@ -390,7 +390,16 @@ class Scouting:
         tree.column('coords',width=68,stretch=False,anchor='e')
         bar=ttk.Scrollbar(grid,command=tree.yview)
         bar.pack(side='right',fill='y')
-        tree.configure(yscrollcommand=bar.set)
+        self.important_tip=None
+        self.tip_row=None
+        def scroll_important(first,last,scrollbar=bar):
+            scrollbar.set(first,last)
+            self.hide_important_tip()
+        tree.configure(yscrollcommand=scroll_important)
+        for event in ('<Motion>','<Enter>'):
+            tree.bind(event,self.hover_important)
+        for event in ('<Leave>','<Unmap>','<ButtonPress>','<MouseWheel>'):
+            tree.bind(event,self.hide_important_tip)
         tree.pack(fill='x',expand=True)
         tree.bind('<ButtonRelease-1>',lambda e:self.goto_important(tree.identify_row(e.y)))
         tree.bind('<Return>',lambda e:self.goto_important(tree.focus()))
@@ -851,6 +860,42 @@ class Scouting:
                 self.important_list.see(item)
                 break
 
+    def hide_important_tip(self,event=None):
+        if self.important_tip is not None:
+            self.important_tip.destroy()
+            self.important_tip=None
+        self.tip_row=None
+
+    def hover_important(self,event):
+        from banks import mark
+        tree=self.important_list
+        row=tree.identify_row(event.y)
+        if row==self.tip_row:return
+        self.hide_important_tip()
+        if row not in self.important_rows:return
+        node,sid=self.important_rows[row]
+        kind=category(sid)
+        level=self.bank_sizes.get(mark(node,sid))
+        body=artifact_effect(sid) if kind=='Артефакт' else ''
+        if level is not None:
+            body=f'Размер {level} из 4' if level else 'Разведано · размер не определён'
+        elif kind=='Банк':
+            body='В записи нет данных о размере'
+        root=tree.winfo_toplevel()
+        color=FRAMES[kind][0]
+        tip=self.important_tip=tk.Frame(root,bg=BG,highlightbackground=color,highlightthickness=1)
+        self.tip_row=row
+        icon=self.icons.get(sid,42,'tile',color)
+        if icon:tk.Label(tip,image=icon,bg=BG).grid(row=0,column=0,rowspan=2,padx=(9,0),pady=8)
+        label(tip,caption(sid),color,10,True,wraplength=242,justify='left').grid(
+            row=0,column=1,sticky='w',padx=10,pady=(8,2 if body else 8))
+        if body:label(tip,body,INK,10,wraplength=242,justify='left').grid(
+            row=1,column=1,sticky='w',padx=10,pady=(0,9))
+        x=tree.winfo_rootx()-root.winfo_rootx()-9
+        y=tree.winfo_rooty()-root.winfo_rooty()+event.y
+        tip.place(x=x,y=y,anchor='e')
+        tip.lift()
+
     def update_important(self,standing):
         targets=defaultdict(set)
         for node,sid,_,_ in standing:
@@ -864,6 +909,7 @@ class Scouting:
         width=self.records[0]['w'] if self.records else 1
         key=self.path,width,groups
         if key==self.important_key:return
+        self.hide_important_tip()
         self.important_key=key
         tree=self.important_list
         previous=self.important_rows.get(tree.focus())
@@ -901,6 +947,7 @@ class Scouting:
 
     def goto_important(self,item):
         if item not in self.important_rows:return
+        self.hide_important_tip()
         node,sid=self.important_rows[item]
         self.stop()
         self.cancel_wheel()
