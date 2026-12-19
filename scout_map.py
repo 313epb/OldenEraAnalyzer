@@ -215,11 +215,17 @@ class Map(tk.Canvas):
             self.create_text(cx,ty+59,text=bands.get(sid,'—'),fill='#fff5db',
                              font=('Segoe UI',11,'bold'),tags='tip')
 
-    def center_object(self,node,sid,index,total):
+    def center_hero(self,key):
         if not getattr(self,'camera',None):return
-        ox,oy,scale,x0,y1,w,_=self.barrier_view
-        x,y,radius=self.object_centers.get((node,sid),
-            (ox+(node%w-x0+.5)*scale,oy+(y1-node//w+.5)*scale,12))
+        # The portrait is registered before its number badge. Its actual
+        # position accounts for city occupants and heroes standing at gates.
+        item=next((i for i,k in self.hero_items.items() if k==key),None)
+        box=self.bbox(item) if item is not None else None
+        if box:
+            left,top,right,bottom=box
+            self.center_at((left+right)/2,(top+bottom)/2)
+
+    def center_at(self,x,y):
         width,height=self.winfo_width(),self.winfo_height()
         left,top,right,bottom=map(float,self.tk.splitlist(self.cget('scrollregion')))
         vx,vy=round(x-width/2),round(y-height/2)
@@ -233,6 +239,13 @@ class Map(tk.Canvas):
         self.compass_xy=cx,cy
         self.clear_hover()
         self.delete('locator')
+
+    def center_object(self,node,sid,index,total):
+        if not getattr(self,'camera',None):return
+        ox,oy,scale,x0,y1,w,_=self.barrier_view
+        x,y,radius=self.object_centers.get((node,sid),
+            (ox+(node%w-x0+.5)*scale,oy+(y1-node//w+.5)*scale,12))
+        self.center_at(x,y)
         if getattr(self,'locator_job',None):self.after_cancel(self.locator_job)
         r=max(16,radius+5)
         for color,stroke in ((BASE,5),(GOLD,2)):
