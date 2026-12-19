@@ -515,15 +515,17 @@ class Map(tk.Canvas):
             else:
                 r=d/2
                 item=scene.item('polygon',px,py-r,px+r,py,px,py+r,px-r,py,fill=SKY,outline=border)
+            bank_empty=(n,sid) in getattr(view,'empty_banks',())
+            status_text='Посещено · Пусто' if bank_empty else 'Собрано'
             if gone:
                 r=d*.39
                 strike=scene.item('line',px-r,py+r,px+r,py-r,fill='#edf3fa',width=max(2,d*.10),tags='collected')
-                self.mapping[strike]=(sid,caption(sid)+' · Собрано')
+                self.mapping[strike]=(sid,caption(sid)+' · '+status_text)
             if new and not gone and kind in FRAMES:
                 r=d*.36
                 scene.item('oval',px+r-2,py-r-2,px+r+2,py-r+2,outline=BASE,fill=MINT)
             prefix=kind+' · ' if kind in FRAMES and sid not in AMPLIFIERS else ''
-            self.mapping[item]=(sid,prefix+caption(sid)+(f' ×{count}' if count else '')+('  ·  Собрано' if gone else '  ·  открыто' if new else ''))
+            self.mapping[item]=(sid,prefix+caption(sid)+(f' ×{count}' if count else '')+('  ·  '+status_text if gone or bank_empty else '  ·  открыто' if new else ''))
             level=getattr(view,'bank_sizes',{}).get(bank_mark(n,sid))
             if level is not None:
                 status='Размер '+str(level) if level else 'Проверено · размер не определён'

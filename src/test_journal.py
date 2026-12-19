@@ -5,6 +5,24 @@ from scout_journal import Journal,encode,decode,apply_guards
 
 
 class JournalTests(unittest.TestCase):
+    def test_visited_empty_requires_local_visit_and_no_garrison(self):
+        import banks,sys
+        from unittest.mock import Mock,patch
+        api=Mock()
+        memory=Mock()
+        memory.q.side_effect={204:300,164:400,416:500}.__getitem__
+        memory.read.return_value=bytes(1)
+        api.items.return_value=[2]
+        with patch.dict(sys.modules,adventure=api,oe_log=memory):
+            self.assertFalse(banks.visited_empty(100,0))
+            api.integer.assert_not_called()
+            api.integer.return_value=3
+            self.assertFalse(banks.visited_empty(100,2))
+            api.integer.return_value=0
+            self.assertTrue(banks.visited_empty(100,2))
+            memory.read.return_value=bytes([1])
+            self.assertFalse(banks.visited_empty(100,2))
+
     def test_completed_fights(self):
         from scouting import completed_fights
         from unittest.mock import patch
