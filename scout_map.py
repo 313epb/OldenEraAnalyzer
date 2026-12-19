@@ -33,7 +33,8 @@ FRAMES={
 
 @lru_cache(maxsize=2)
 def guarded_banks(reward='unit'):
-    from game_assets import z
+    try:from game_assets import z
+    except FileNotFoundError:return set()
     return {path.rsplit('/',1)[1][:-5] for path in z.namelist()
             if path.startswith(f'DB/objects_logic/event_banks/guarded_{reward}_banks/')
             and path.endswith('.json')}
