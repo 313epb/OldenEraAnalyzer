@@ -377,7 +377,7 @@ class Scouting:
         self.doll.bind(self.canvas,lambda e:self.hero_data(self.canvas.hero_at(e)))
         self.canvas.pack(fill='both',expand=True,padx=8)
         self.canvas.bind('<Configure>',lambda e:self.draw())
-        self.canvas.bind('<MouseWheel>',lambda e:self.step(1 if e.delta<0 else -1))
+        self.canvas.bind('<MouseWheel>',self.zoom_wheel)
 
     def hero_data(self,key):
         if self.records and key and key in self.stats:
@@ -792,9 +792,17 @@ class Scouting:
         self.zoom=1
         self.draw()
 
-    def magnify(self,d):
-        self.zoom=max(1,min(3,self.zoom+d))
-        self.draw()
+    def zoom_wheel(self,event):
+        if event.delta and self.records:
+            self.magnify(1 if event.delta>0 else -1,(event.x,event.y))
+        return 'break'
+
+    def magnify(self,d,anchor=None):
+        zoom=max(1,min(3,self.zoom+d))
+        if zoom==self.zoom:return
+        self.doll.hide()
+        self.zoom=zoom
+        self.canvas.paint(self,anchor)
 
     def draw(self):
         self.canvas.paint(self)

@@ -169,7 +169,7 @@ class Map(tk.Canvas):
             self.create_text(cx,ty+59,text=bands.get(sid,'—'),fill='#fff5db',
                              font=('Segoe UI',11,'bold'),tags='tip')
 
-    def paint(self,view):
+    def paint(self,view,anchor=None):
         self.delete('all')
         self.hero_items={}
         self.mapping={}
@@ -191,12 +191,25 @@ class Map(tk.Canvas):
             if previous and camera[:4]==previous[:4]:
                 cx=sum(self.xview())/2
                 cy=sum(self.yview())/2
-            self.camera=camera
             sw=max(width,cols*scale)
             sh=max(height,rows*scale)
-            self.configure(scrollregion=(min(0,ox),min(0,oy),min(0,ox)+sw,min(0,oy)+sh))
-            self.xview_moveto(max(0,cx-width/(2*sw)))
-            self.yview_moveto(max(0,cy-height/(2*sh)))
+            left,top=min(0,ox),min(0,oy)
+            right,bottom=left+sw,top+sh
+            vx,vy=left+cx*sw-width/2,top+cy*sh-height/2
+            if anchor and previous and camera[:6]==previous[:6] and view.zoom>1:
+                px,py=anchor
+                old_x,old_y,old_scale=self.barrier_view[:3]
+                ux=(self.canvasx(px)-old_x)/old_scale
+                uy=(self.canvasy(py)-old_y)/old_scale
+                if 0<=ux<cols and 0<=uy<rows:
+                    vx=round(ox+ux*scale-px)
+                    vy=round(oy+uy*scale-py)
+                    left,top=min(left,vx),min(top,vy)
+                    right,bottom=max(right,vx+width),max(bottom,vy+height)
+            self.camera=camera
+            self.configure(scrollregion=(left,top,right,bottom))
+            self.xview_moveto((vx-left)/(right-left))
+            self.yview_moveto((vy-top)/(bottom-top))
         def xy(n):return project(n,w,frame,scale,ox,oy)
         blocked={n for n in view.blocked if x0<=n%w<=x1 and y0<=n//w<=y1} if view.show_blocks else set()
         self.barrier_view=ox,oy,scale,x0,y1,w,blocked
