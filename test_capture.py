@@ -19,6 +19,49 @@ class CaptureTest(unittest.TestCase):
         self.assertIsNone(session.side)
         self.assertEqual(session.player,{})
 
+    def test_network_points_are_personal_and_idempotent(self):
+        from campaigns import Session
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            log=root/'19.12.26-log.txt'
+            header="""[10:00:00.010][1] [LOG] [Config] StartInfo:
+play: Net
+title: Demo
+mySides: [1]
+settings: RandomSeed: 432
+showLastDayMode: False
+[10:00:00.011][1] [LOG] [GameLoading] All players ready
+[10:00:00.012][1] [LOG] [SessionWorld] Start new day: 1
+"""
+            def event(side,sid):
+                return ("[10:00:01.123][1] [LOG] [SessionWorld] Complete interaction hero and object,\n"
+                        "object type: Item, sid: ignored\n"
+                        f"hero id: 2, sid: {sid}, side id: {side}, node: 21\n")
+            log.write_text(header+event(0,'foreign')+event(1,'own')+event(11,'another'),'utf8')
+            with patch('campaigns.template_size',return_value=(10,10)):
+                for _ in range(2):
+                    s=Session(log)
+                    s.refresh()
+                    self.assertEqual(len(s.points),1)
+                    data=s.save_points(root).read_bytes()
+                    self.assertEqual(data.count(b'\n'),1)
+                    self.assertNotIn(b'foreign',data)
+                    self.assertNotIn(b'ignored',data)
+                with log.open('a',encoding='utf8') as out:
+                    out.write('[10:02:01.000][1] [LOG] [SessionWorld] Start new day: 2\n'+event(0,'foreign'))
+                s.refresh()
+                self.assertEqual(s.day,2)
+                self.assertEqual(len(s.points),1)
+                with log.open('a',encoding='utf8') as out:out.write(event(1,'own'))
+                s.refresh()
+                self.assertEqual([row[1] for row in s.points],[1,2])
+                self.assertEqual(s.save_points(root).read_bytes().count(b'\n'),2)
+                for bad in ('mySides: [0,1]','mySides: []','mySides: [1]\nshowLastDayMode: True'):
+                    log.write_text(header+bad+'\n'+event(1,'own'),'utf8')
+                    s=Session(log)
+                    s.refresh()
+                    self.assertFalse(s.points)
+
     def test_multiple_log_updates_keep_same_session(self):
         spec=importlib.util.spec_from_file_location('capture_test',Path(__file__).with_name('direct.py'))
         recorder=importlib.util.module_from_spec(spec)
