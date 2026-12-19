@@ -438,13 +438,14 @@ class Scouting:
         self.legend_targets={}
         self.last_legend=None
         for txt,(color,sid) in FRAMES.items():
+            if txt=='Усилитель':continue
             icon=self.icons.get(sid,22,'tile',color)
             b=button(legend,' '+txt,lambda kind=txt:self.next_legend(kind),color)
             b.config(font=('Segoe UI',9),image=icon or '',compound='left',bg=PANEL,
                      padx=3,pady=2,state='disabled',disabledforeground=DIM)
             self.legend_buttons[txt]=b
         def arrange_legend(event):
-            cols=len(FRAMES) if event.width>=sum(b.winfo_reqwidth() for b in self.legend_buttons.values())+8 else 4
+            cols=len(self.legend_buttons) if event.width>=sum(b.winfo_reqwidth() for b in self.legend_buttons.values())+8 else 4
             for i,b in enumerate(self.legend_buttons.values()):
                 b.grid(row=i//cols,column=i%cols)
         middle.bind('<Configure>',arrange_legend,add='+')
@@ -854,7 +855,7 @@ class Scouting:
         targets=defaultdict(set)
         for node,sid,_,_ in standing:
             kind=category(sid)
-            if kind in FRAMES:targets[kind].add((node,sid))
+            if kind in self.legend_buttons:targets[kind].add((node,sid))
         self.legend_targets={kind:tuple(sorted(values)) for kind,values in targets.items()}
         for kind,b in self.legend_buttons.items():
             enabled=kind in self.legend_targets
