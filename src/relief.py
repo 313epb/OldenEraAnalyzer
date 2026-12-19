@@ -15,20 +15,17 @@ def tile(size,edges):
         d.line((x-8,y+8,x+8,y-8),fill='#2b4352',width=5)
     return im.resize((size,size),Image.Resampling.LANCZOS).tobytes()
 
-def stamp(canvas,image,blocked,w,x0,z1,size):
-    import tkinter as tk
-    # Keep tile images local to their Tk interpreter and current zoom.
-    if getattr(canvas,'tile_size',None)!=size:
-        canvas.tile_size=size
-        canvas.relief_tiles={}
-    cache=canvas.relief_tiles
+def background(rgb,cols,rows,blocked,w,x0,z1,size):
+    # Compose off-screen. A Tk copy per tile invalidates the large bitmap each time.
+    image=Image.frombytes('RGB',(cols,rows),rgb).resize(
+        (cols*size,rows*size),Image.Resampling.NEAREST)
+    cache={}
     for node in blocked:
         x=node%w
         edges=0
         for bit,other in ((1,node+w),(2,node+1),(4,node-w),(8,node-1)):
             if other in blocked and abs(other%w-x)<=1:edges|=bit
-        key=edges
-        if key not in cache:
-            raw=f'P6\n{size} {size}\n255\n'.encode()+tile(size,key)
-            cache[key]=tk.PhotoImage(master=canvas,data=raw,format='PPM')
-        canvas.tk.call(str(image),'copy',str(cache[key]),'-to',(x-x0)*size,(z1-node//w)*size)
+        if edges not in cache:
+            cache[edges]=Image.frombytes('RGB',(size,size),tile(size,edges))
+        image.paste(cache[edges],((x-x0)*size,(z1-node//w)*size))
+    return image

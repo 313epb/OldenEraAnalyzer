@@ -497,6 +497,7 @@ class Scouting:
         except FileNotFoundError:return None
 
     def load(self,path,day=None,select=True,keep=False):
+        if not keep:self.cancel_wheel()
         stat=path.stat()
         same=path==self.path and self.records and self.inode==stat.st_ino and stat.st_size>=self.stamp[1]
         follow=not same or self.day==self.records[-1]['day'] and self.overview
@@ -533,25 +534,28 @@ class Scouting:
         if self.records[0].get('multiplayer'):
             self.records[0]['zone']={n for r in self.records for n in r['new']}
         self.zone=set(self.records[0]['zone'])
-        self.mapstamp=self.atlas_stamp(path)
-        atlas=json.loads(path.with_suffix('.map.json').read_bytes()) if self.mapstamp else {}
-        self.objects=atlas.get('objects',[])
-        self.mirrored=set(atlas.get('mirrored',[]))
-        self.guard_log=self.recorded_guards if self.recorded_guards is not None else atlas.get('guards')
+        mapstamp=self.atlas_stamp(path)
+        if not same or mapstamp!=self.mapstamp:
+            atlas=json.loads(path.with_suffix('.map.json').read_bytes()) if mapstamp else {}
+            self.objects=atlas.get('objects',[])
+            self.mirrored=set(atlas.get('mirrored',[]))
+            self.roads=set(atlas.get('roads',[]))
+            self.terrain=set(atlas.get('blocked',[]))
+            self.oriented=atlas.get('oriented',False)
+            self.rocks=set(atlas.get('rocks',[]))
+            self.heights={int(n):h for n,h in atlas.get('heights',{}).items()}
+            self.ramps=set(atlas.get('ramps',[]))
+            self.partial_terrain='blocked' not in atlas
+            self.partial=atlas.get('partial',False)
+            self.atlas_guards=atlas.get('guards')
+            self.mapstamp=mapstamp
+        self.guard_log=self.recorded_guards if self.recorded_guards is not None else self.atlas_guards
         # A session already running before range recording can have a supplement.
         supplement=path.with_suffix('.ranges.json')
         if self.guard_log and supplement.exists():
             bands=json.loads(supplement.read_bytes())
             for g in self.guard_log:
                 g.setdefault('ranges',bands.get(str(g['start'])+'@'+str(g['node']),{}))
-        self.roads=set(atlas.get('roads',[]))
-        self.terrain=set(atlas.get('blocked',[]))
-        self.oriented=atlas.get('oriented',False)
-        self.rocks=set(atlas.get('rocks',[]))
-        self.heights={int(n):h for n,h in atlas.get('heights',{}).items()}
-        self.ramps=set(atlas.get('ramps',[]))
-        self.partial_terrain='blocked' not in atlas
-        self.partial=atlas.get('partial',False)
         self.numbers=next(days for p,_,_,days in self.catalog if p==path)
         self.days.config(values=[f'День {n}' for n in self.numbers])
         current=day if day is not None else self.numbers[-1] if follow or old_day not in self.numbers else old_day
@@ -649,7 +653,7 @@ class Scouting:
         self.segment=run['path'] if run else []
         self.current_cast=run.get('casts') if run else None
         self.cast_target=run.get('target') if run else None
-        self.new_cells=(set().union(*(set(r['new']) for r in self.records[left:end])) & self.zone
+        self.new_cells=({n for r in self.records[left:end] for n in r['new']} & self.zone
                         if run else self.fresh)
         if not i and not self.overview:self.new_cells=set()
         stamp=self.records[end-1]['time']
@@ -836,6 +840,7 @@ class Scouting:
         self.draw()
 
     def toggle_map(self):
+        self.cancel_wheel()
         self.full=not self.full
         self.scope.config(text='Разведка' if self.full else 'Респ')
         self.zoom=1
@@ -843,15 +848,33 @@ class Scouting:
 
     def zoom_wheel(self,event):
         if event.delta and self.records:
-            self.magnify(1 if event.delta>0 else -1,(event.x,event.y))
+            steps=max(1,abs(event.delta)//120)
+            target=getattr(self,'wheel_target',self.zoom)
+            self.wheel_target=max(1,min(3,target+(steps if event.delta>0 else -steps)))
+            self.wheel_anchor=(event.x,event.y)
+            if getattr(self,'wheel_job',None) is None:
+                self.wheel_job=self.canvas.after(16,self.flush_wheel)
         return 'break'
 
+    def flush_wheel(self):
+        self.wheel_job=None
+        target=self.wheel_target
+        del self.wheel_target
+        if self.records:self.magnify(target-self.zoom,self.wheel_anchor)
+
+    def cancel_wheel(self):
+        if getattr(self,'wheel_job',None) is not None:
+            self.canvas.after_cancel(self.wheel_job)
+            self.wheel_job=None
+            del self.wheel_target
+
     def magnify(self,d,anchor=None):
+        self.cancel_wheel()
         zoom=max(1,min(3,self.zoom+d))
         if zoom==self.zoom:return
         self.doll.hide()
         self.zoom=zoom
-        self.canvas.paint(self,anchor)
+        self.canvas.paint(self,anchor,zoom_only=True)
 
     def draw(self):
         self.canvas.paint(self)

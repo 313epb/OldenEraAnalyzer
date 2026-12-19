@@ -30,7 +30,7 @@ class CaptureTest(unittest.TestCase):
                     '[10:01:00.001][1] [LOG] [GameLoading] All players ready',
                     '[10:01:00.002][1] [LOG] [SessionWorld] Start new day: 1']
             for side,node in ((1,801),(0,701),(0,702),(1,802)):
-                shared.extend(['[10:01:01.123][1] [LOG] [SessionWorld] Complete interaction hero and object,',
+                shared.extend(['[23:01:01.123][1] [LOG] [SessionWorld] Complete interaction hero and object,',
                     'object type: Item, sid: ignored',
                     f'hero id: {50+side}, sid: hero_{side}, side id: {side}, node: {node}'])
             paths=[]
@@ -144,3 +144,87 @@ showLastDayMode: False
                 recorder.record()
             path=next(Path(tmp).glob('*/battle.txt'))
             self.assertEqual(path.read_text(encoding='utf-8-sig').splitlines(),['first','second'])
+
+class NetworkRecoveryTest(unittest.TestCase):
+    def test_retry_after_temporary_failure(self):
+        import analyzer
+        app=Mock()
+        s=app.monitor.session
+        s.side=0
+        s.network=True
+        s.active=None
+        s.can_record.return_value=True
+        app.adventure_generation=(s.file,s.generation)
+        app.adventure.poll.return_value=24
+        app.adventure.returncode=24
+        app.proc=None
+        app.auto=True
+        app.resume_log=None
+        app.scouting.paths=[]
+        app.scouting.library.root.glob.return_value=[]
+        s.save_points.return_value=None
+        with patch.object(analyzer.time,'monotonic',side_effect=[100,109]):
+            analyzer.App.adventure_tick(app)
+            self.assertTrue(app.points_only)
+            app.launch_capture.assert_not_called()
+            analyzer.App.adventure_tick(app)
+            app.launch_capture.assert_called_once()
+            self.assertFalse(app.points_only)
+
+
+    def test_controller_is_exclusive_across_processes(self):
+        import game_process as g,subprocess
+        pid=os.getpid()
+        cmd=[sys.executable,'-B','-c',f"import game_process as g;print(bool(g.claim_recorder({pid},'controller')))"]
+        handle=g.claim_recorder(pid,'controller')
+        self.assertTrue(handle)
+        try:self.assertEqual(subprocess.check_output(cmd).strip(),b'False')
+        finally:g.kernel.CloseHandle(handle)
+        self.assertEqual(subprocess.check_output(cmd).strip(),b'True')
+
+    def test_restart_network_writer(self):
+        import json,game_process,scout_journal as sj
+        session=Mock(network=True,side=0,seed='123',generation=2,ready_at=100,player={},day=1)
+        session.recording_title.return_value='Test'
+        state=dict(day=1,w=3,h=1,heroes={'2':{'node':0}},active='2',res={'gold':10},battle=False)
+        modules={'oe_log':Mock(pid=os.getpid()),'landmarks':Mock(),'fairplay':Mock()}
+        modules['fairplay'].network_owner.return_value=0
+        spec=importlib.util.spec_from_file_location('test_adventure',Path(__file__).with_name('adventure.py'))
+        with TemporaryDirectory() as tmp,patch.dict(sys.modules,modules):
+            a=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(a)
+            a.ROOT=Path(tmp)/'scouting'
+            a.Monitor=Mock()
+            monitor=a.Monitor.return_value
+            a.find=Mock(return_value=1)
+            a.game_seed=Mock(return_value='123')
+            def run(mask):
+                monitor.session=session
+                a.snapshot=Mock(return_value=(state.copy(),mask))
+                with patch.object(a.threading,'Thread'),patch.object(a.time,'sleep',side_effect=StopIteration):
+                    with self.assertRaises(StopIteration):a.capture()
+            run(b'\1\0\0')
+            path=sj.match_path(a.ROOT,session)
+            self.assertIsNotNone(path)
+            before=path.read_bytes()
+            run(b'\1\0\0')
+            self.assertEqual(path.read_bytes(),before)
+            state.update(heroes={'2':{'node':1}},res={'gold':20})
+            run(b'\1\1\0')
+            session.day=state['day']=2
+            run(b'\1\1\0')
+            self.assertEqual(list(a.ROOT.glob('*.jsonl')),[path])
+            rows=list(map(json.loads,path.read_bytes().splitlines()))
+            self.assertEqual(len(rows),3)
+            self.assertEqual(rows[1]['changes'],{'2':{'node':1}})
+            self.assertEqual(rows[1]['new'],[1])
+            self.assertEqual(rows[2]['new'],[])
+            self.assertEqual(rows[2]['day'],2)
+            self.assertIsNone(sj.recover_turn(path,session,state,{0}))
+            for key,other in [('side',1),('seed','321'),('ready_at',101)]:
+                with patch.object(session,key,other):self.assertIsNone(sj.match_path(a.ROOT,session))
+            handle=game_process.claim_recorder(os.getpid(),'adventure')
+            try:
+                with self.assertRaises(SystemExit) as exc:a.capture()
+                self.assertEqual(exc.exception.code,25)
+            finally:game_process.kernel.CloseHandle(handle)

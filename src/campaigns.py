@@ -21,6 +21,7 @@ class Session:
         self.battle_ticket=None
         self.points=[]
         self.net_mode=self.ready=self.normal=False
+        self.ready_at=None
         self.pending_point=0
         self.point_stamp=None
         self.point_file=None
@@ -51,6 +52,8 @@ class Session:
         if '[GameLoading] All players ready' in line:
             self.loading=False
             self.ready=True
+            if stamp and self.ready_at is None:
+                self.ready_at=dt.datetime.fromisoformat(self.date.isoformat()+"T"+self.prev).timestamp()
         if line.startswith('showLastDayMode:'):
             self.normal=line=='showLastDayMode: False'
         if line.startswith('play: '):
@@ -205,7 +208,8 @@ class Session:
                         hour=line[1:4].decode()
                         if hour=='00:' and self.prev.startswith('23:'):
                             self.date+=dt.timedelta(days=1)
-                        self.prev=hour
+                        stamp=re.match(rb'^\[(\d\d:\d\d:\d\d\.\d+)\]',line)
+                        if stamp:self.prev=stamp[1].decode()
                     continue
                 self.feed(line.decode('utf-8',errors='replace').strip())
 

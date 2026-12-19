@@ -82,6 +82,52 @@ def layout(anchors,targets,scale):
         result.append(point)
     return tuple(result)
 
+class Overlay:
+    """Retain equal canvas items, including repeated identical route segments."""
+    def __init__(self,canvas,previous):
+        self.canvas=canvas
+        self.previous=previous
+        self.items={}
+        self.entries=[]
+        self.order=[]
+
+    def item(self,kind,*coords,**options):
+        signature=kind,coords,tuple(options.items())
+        copies=self.items.setdefault(signature,[])
+        old=self.previous.get(signature,())
+        if len(copies)<len(old):
+            item=old[len(copies)]
+        else:
+            item=getattr(self.canvas,'create_'+kind)(*coords,**options)
+        copies.append(item)
+        if options.get('tags')=='bank_entry':self.entries.append(item)
+        else:self.order.append(item)
+        return item
+
+    def finish(self):
+        canvas=self.canvas
+        removed=[item for key,ids in self.previous.items()
+                 for item in ids[len(self.items.get(key,())):]]
+        if removed:canvas.delete(*removed)
+        # New items start on top. Walk downwards, moving only out-of-order
+        # items, so a newly drawn road never covers a hero or a tooltip.
+        if self.previous:
+            positions={item:i for i,item in enumerate(canvas.find_all())}
+            above=None
+            limit=len(positions)
+            for item in reversed(self.order):
+                if positions[item]>limit:canvas.tag_lower(item,above)
+                else:limit=positions[item]
+                above=item
+        # Entrances lie below the compass and all other objects.
+        if self.entries:
+            old=[i for (kind,coords,opts),ids in self.previous.items()
+                 if ('tags','bank_entry') in opts for i in ids]
+            if old!=self.entries:
+                for item in self.entries:canvas.tag_raise(item,'fog')
+        return self.items
+
+
 class Map(tk.Canvas):
     def __init__(self,parent):
         super().__init__(parent,bg=BASE,highlightthickness=0,width=200,height=200)
@@ -115,7 +161,7 @@ class Map(tk.Canvas):
             for rect in zone:
                 shade=self.create_rectangle(*rect,fill='#fc795f',stipple='gray25',
                                             outline='#f99880',tags='control_zone')
-                self.tag_lower(shade,'guard')
+                self.tag_lower(shade,f'{self.visible_layer}&&guard')
             self.guard_tip(x,y,guard)
             return
         if not hits and hasattr(self,'barrier_view'):
@@ -169,14 +215,33 @@ class Map(tk.Canvas):
             self.create_text(cx,ty+59,text=bands.get(sid,'—'),fill='#fff5db',
                              font=('Segoe UI',11,'bold'),tags='tip')
 
-    def paint(self,view,anchor=None):
-        self.delete('all')
+    def paint(self,view,anchor=None,zoom_only=False):
+        previous=getattr(self,'camera',None)
+        width,height=self.winfo_width(),self.winfo_height()
+        valid=bool(view.records and view.seen and min(width,height)>=60)
+        layer=f'level{view.zoom}'
+        reuse=(valid and previous and previous[4:6]==(width,height)
+               and self.find_withtag('fog') and self.visible_layer in self.layers)
+        switching=reuse and zoom_only and layer!=self.visible_layer
+        if switching:
+            self.clear_hover()
+            self.delete('fog')
+            self.delete('compass')
+            self.itemconfigure(self.visible_layer,state='hidden')
+        elif reuse and layer==self.visible_layer:
+            self.clear_hover()
+        else:
+            self.delete('all')
+            self.layers={}
+            reuse=False
+
         self.hero_items={}
         self.mapping={}
         self.guard_zones={}
         self.icons=view.icons
-        width,height=self.winfo_width(),self.winfo_height()
-        if not view.records or not view.seen or min(width,height)<60:return
+        if not valid:
+            self.camera=None
+            return
         w=view.records[0]['w']
         frame=view.zone_frame if view.full else view.day_frame
         x0,x1,y0,y1=frame
@@ -224,33 +289,54 @@ class Map(tk.Canvas):
                 if n not in view.zone:return colors[0]
                 if n not in view.seen:return colors[1]
                 return colors[(4 if n in view.new_cells else 2)+int((n*17%19)<4)]
-            data=f'P6\n{cols} {rows}\n255\n'.encode()+b''.join(cell(x,z) for z in range(y1,y0-1,-1) for x in range(x0,x1+1))
-            self.image=tk.PhotoImage(master=self,data=data,format='PPM').zoom(scale)
-            if blocked:
-                from relief import stamp
-                stamp(self,self.image,blocked,w,x0,y1,scale)
-            # Limit retained Tk bitmaps to about 16 MiB at four bytes per pixel.
+            from relief import background
+            rgb=b''.join(cell(x,z) for z in range(y1,y0-1,-1) for x in range(x0,x1+1))
+            raster=background(rgb,cols,rows,blocked,w,x0,y1,scale)
+            header=f'P6\n{raster.width} {raster.height}\n255\n'.encode()
+            self.image=tk.PhotoImage(master=self,data=header+raster.tobytes(),format='PPM')
+            # Retain all three typical zoom levels within a 48 MiB pixel budget.
             self.pixels+=cols*rows*scale*scale
-            while self.backgrounds and (self.pixels>4_194_304 or len(self.backgrounds)>=12):
+            while self.backgrounds and (self.pixels>12_582_912 or len(self.backgrounds)>=12):
                 old=self.backgrounds.pop(next(iter(self.backgrounds)))
                 self.pixels-=old.width()*old.height()
         self.backgrounds[key]=self.image
-        self.create_image(ox,oy,image=self.image,anchor='nw',tags='fog')
+        if not reuse or switching:
+            self.create_image(ox,oy,image=self.image,anchor='nw',tags='fog')
+            self.tag_lower('fog')
+        elif self.image is not self.displayed or self.origin!=(ox,oy):
+            self.coords('fog',ox,oy)
+            self.itemconfigure('fog',image=self.image)
+        self.displayed=self.image
+        self.origin=ox,oy
         sx,sy=self.canvasx(23),self.canvasy(23)
-        self.create_oval(sx-17,sy-17,sx+17,sy+17,fill=BASE,outline='#557387')
-        self.create_polygon(sx,sy-14,sx-6,sy-2,sx,sy-5,sx+6,sy-2,fill=GOLD)
-        self.create_text(sx,sy+6,text='С',fill=INK,font=('Segoe UI',9,'bold'))
+        if reuse and not switching:
+            dx,dy=sx-self.compass_xy[0],sy-self.compass_xy[1]
+            if dx or dy:self.move('compass',dx,dy)
+        else:
+            self.create_oval(sx-17,sy-17,sx+17,sy+17,fill=BASE,outline='#557387',tags='compass')
+            self.create_polygon(sx,sy-14,sx-6,sy-2,sx,sy-5,sx+6,sy-2,fill=GOLD,tags='compass')
+            self.create_text(sx,sy+6,text='С',fill=INK,font=('Segoe UI',9,'bold'),tags='compass')
+            self.tag_raise('compass','fog')
+        self.compass_xy=sx,sy
+        self.visible_layer=layer
+        if switching and layer in self.layers:
+            self.hero_items,self.mapping,self.guard_zones,_=self.layers[layer]
+            self.itemconfigure(layer,state='normal')
+            self.tag_raise(f'{layer}&&bank_entry','fog')
+            return
+        old=self.layers[layer][3] if layer in self.layers else {}
+        scene=Overlay(self,old)
         roads=view.roads & view.seen
         for n in roads:
             x,y=xy(n)
             for off in (1,w,w-1,w+1):
                 if n+off in roads and abs((n+off)%w-n%w)<2:
-                    self.create_line(x,y,*xy(n+off),fill='#8d7962',width=max(2,scale*.32),capstyle='round')
+                    scene.item('line',x,y,*xy(n+off),fill='#8d7962',width=max(2,scale*.32),capstyle='round')
         if view.show_blocks:
             for n in blocked & getattr(view,'rocks',set()):
                 x,y=xy(n)
                 r=scale*.48
-                item=self.create_polygon(x-r,y+r*.7,x-r*.3,y-r,x+r*.1,y-r*.22,x+r*.45,y-r*.55,x+r,y+r*.7,
+                item=scene.item('polygon',x-r,y+r*.7,x-r*.3,y-r,x+r*.1,y-r*.22,x+r*.45,y-r*.55,x+r,y+r*.7,
                                          fill='#81756c',outline='#e3caa2',tags='rock')
                 self.mapping[item]=('', 'Скала · клетка занята')
             if getattr(view,'heights',None):
@@ -260,10 +346,10 @@ class Map(tk.Canvas):
                     x,y=(ax+bx)/2,(ay+by)/2
                     dx,dy=(by-ay)/2,(bx-ax)/2
                     if ramp:
-                        line=self.create_line(ax,ay,bx,by,fill=MINT,width=max(2,scale*.20),dash=(3,2),tags='slope')
+                        line=scene.item('line',ax,ay,bx,by,fill=MINT,width=max(2,scale*.20),dash=(3,2),tags='slope')
                         self.mapping[line]=('', 'Спуск / подъём')
                     else:
-                        line=self.create_line(x-dx,y-dy,x+dx,y+dy,fill='#edac68',width=max(2,scale*.19),tags='cliff')
+                        line=scene.item('line',x-dx,y-dy,x+dx,y+dy,fill='#edac68',width=max(2,scale*.19),tags='cliff')
                         self.mapping[line]=('', 'Обрыв · перепад высоты')
         for k,st in sorted(view.stats.items(),key=lambda i:i[0]==view.key):
             path=view.segment if k==view.key and view.segment else st['route']
@@ -272,11 +358,11 @@ class Map(tk.Canvas):
                 for a,b in zip(path,path[1:]):
                     if a not in view.seen or b not in view.seen:continue
                     gap=getattr(view,'network',False) or max(abs(a%w-b%w),abs(a//w-b//w))>1
-                    if active:self.create_line(*xy(a),*xy(b),fill='#142332',width=6,dash=(4,4) if gap else ())
-                    self.create_line(*xy(a),*xy(b),fill=GOLD if active else '#94b0bf',width=3 if active else 1,dash=(4,4) if gap else ())
+                    if active:scene.item('line',*xy(a),*xy(b),fill='#142332',width=6,dash=(4,4) if gap else ())
+                    scene.item('line',*xy(a),*xy(b),fill=GOLD if active else '#94b0bf',width=3 if active else 1,dash=(4,4) if gap else ())
                 if path[0] in view.seen and len(path)>1:
                     x,y=xy(path[0])
-                    self.create_oval(x-4,y-4,x+4,y+4,fill=BASE,outline=GOLD if active else INK,width=2)
+                    scene.item('oval',x-4,y-4,x+4,y+4,fill=BASE,outline=GOLD if active else INK,width=2)
         # Keep hero anchors fixed. Give neighbouring objects room without moving the route.
         heroes=[(k,st['route'][-1]) for k,st in view.stats.items() if st['route'][-1] in view.seen]
         badge=max(20,min(36,scale+13))
@@ -326,7 +412,7 @@ class Map(tk.Canvas):
             if kind=='Город':
                 cx,cy=x+scale,y+scale
                 radius=1.5*scale
-                self.create_rectangle(cx-radius,cy-radius,cx+radius,cy+radius,
+                scene.item('rectangle',cx-radius,cy-radius,cx+radius,cy+radius,
                                       outline='#e5bb6e',width=max(1,min(3,scale//6)),tags='city')
                 d=max(10,min(88,round(2.45*scale)))
             else:
@@ -338,7 +424,7 @@ class Map(tk.Canvas):
         for node,sid in bodies.items():
             x,y=xy(node)
             r=scale*.5
-            item=self.create_rectangle(x-r,y-r,x+r,y+r,outline='#8a7962',fill='#433b32',tags='site_cell')
+            item=scene.item('rectangle',x-r,y-r,x+r,y+r,outline='#8a7962',fill='#433b32',tags='site_cell')
             self.mapping[item]=(sid,caption(sid)+' · Занятая клетка')
         for node in set(bodies)|set(guards)|view.blocked:approaches.pop(node,None)
         anchors+=tuple(fixed.values())+tuple((*xy(n),scale) for n in approaches)
@@ -358,16 +444,16 @@ class Map(tk.Canvas):
             if gone:border='#384e60'
             if kind=='Город':border=GOLD
             if (px,py)!=(x,y):
-                self.create_line(x,y,px,py,fill='#a3bfca',width=1)
-                self.create_oval(x-1,y-1,x+1,y+1,fill=INK,outline='')
+                scene.item('line',x,y,px,py,fill='#a3bfca',width=1)
+                scene.item('oval',x-1,y-1,x+1,y+1,fill=INK,outline='')
             icon=self.icons.get(sid,d,'tile',border,gone)
-            if icon:item=self.create_image(px,py,image=icon)
+            if icon:item=scene.item('image',px,py,image=icon)
             else:
                 r=d/2
-                item=self.create_polygon(px,py-r,px+r,py,px,py+r,px-r,py,fill=SKY,outline=border)
+                item=scene.item('polygon',px,py-r,px+r,py,px,py+r,px-r,py,fill=SKY,outline=border)
             if new and not gone and kind in FRAMES:
                 r=d*.36
-                self.create_oval(px+r-2,py-r-2,px+r+2,py-r+2,outline=BASE,fill=MINT)
+                scene.item('oval',px+r-2,py-r-2,px+r+2,py-r+2,outline=BASE,fill=MINT)
             prefix=kind+' · ' if kind in FRAMES else ''
             self.mapping[item]=(sid,prefix+caption(sid)+(f' ×{count}' if count else '')+('  ·  исчезло' if gone else '  ·  открыто' if new else ''))
             level=getattr(view,'bank_sizes',{}).get(bank_mark(n,sid))
@@ -375,14 +461,13 @@ class Map(tk.Canvas):
                 status='Размер '+str(level) if level else 'Проверено · размер не определён'
                 self.mapping[item]=(sid,self.mapping[item][1]+' · '+status)
                 bx,by=px+(-1 if n not in mirrored else 1)*d*.38,py-d*.38
-                for badge_id in (self.create_oval(bx-8,by-8,bx+8,by+8,fill=BASE,outline=GOLD),
-                                 self.create_text(bx,by,text=str(level or '✓'),fill=GOLD,font=('Segoe UI',9,'bold'))):
+                for badge_id in (scene.item('oval',bx-8,by-8,bx+8,by+8,fill=BASE,outline=GOLD),
+                                 scene.item('text',bx,by,text=str(level or '✓'),fill=GOLD,font=('Segoe UI',9,'bold'))):
                     self.mapping[badge_id]=self.mapping[item]
         for node,sites in approaches.items():
             x,y=xy(node)
             r=max(2,scale*.37)
-            item=self.create_rectangle(x-r,y-r,x+r,y+r,outline=MINT,fill='#1d4746',tags='bank_entry')
-            self.tag_raise(item,'fog')
+            item=scene.item('rectangle',x-r,y-r,x+r,y+r,outline=MINT,fill='#1d4746',tags='bank_entry')
             self.mapping[item]=(sites[0],'Подход · '+' / '.join(map(caption,sites)))
         for node,guard in guards.items():
             x,y=xy(node)
@@ -395,11 +480,11 @@ class Map(tk.Canvas):
                     half=scale/2
                     zone.append((cx-half,cy-half,cx+half,cy+half))
             r=blade
-            parts=[self.create_oval(x-r,y-r,x+r,y+r,fill='#4c2330',outline='#ff937d',tags='guard')]
+            parts=[scene.item('oval',x-r,y-r,x+r,y+r,fill='#4c2330',outline='#ff937d',tags='guard')]
             for sign in (-1,1):
-                parts.append(self.create_line(x-sign*r*.58,y+r*.58,x+sign*r*.56,y-r*.56,
+                parts.append(scene.item('line',x-sign*r*.58,y+r*.58,x+sign*r*.56,y-r*.56,
                                               width=max(2,r*.24),fill='#fff0da',tags='guard'))
-                parts.append(self.create_line(x-sign*r*.64,y+r*.04,x-sign*r*.04,y+r*.64,
+                parts.append(scene.item('line',x-sign*r*.64,y+r*.04,x-sign*r*.04,y+r*.64,
                                               width=max(1,r*.17),fill=GOLD,tags='guard'))
             for part in parts:
                 self.guard_zones[part]=zone,guard
@@ -410,17 +495,17 @@ class Map(tk.Canvas):
             target=getattr(view,'cast_target',None)
             if target in view.seen and target!=view.segment[0]:
                 tx,ty=xy(target)
-                self.create_line(x,y,tx,ty,fill=LILAC,width=2,dash=(6,4),arrow='last',tags='map_magic')
+                scene.item('line',x,y,tx,ty,fill=LILAC,width=2,dash=(6,4),arrow='last',tags='map_magic')
             r=badge*.58
-            self.create_oval(x-r,y-r,x+r,y+r,outline=LILAC,width=3,tags='map_magic')
+            scene.item('oval',x-r,y-r,x+r,y+r,outline=LILAC,width=3,tags='map_magic')
             x+=r*.84
             y-=r*.84
-            for part in (self.create_oval(x-10,y-10,x+10,y+10,fill='#382557',outline=LILAC,tags='map_magic'),
-                         self.create_text(x,y,text='✦',fill='#ead7ff',font=('Segoe UI',12,'bold'),tags='map_magic')):
+            for part in (scene.item('oval',x-10,y-10,x+10,y+10,fill='#382557',outline=LILAC,tags='map_magic'),
+                         scene.item('text',x,y,text='✦',fill='#ead7ff',font=('Segoe UI',12,'bold'),tags='map_magic')):
                 self.mapping[part]=('',spell_title(view.current_cast))
         for x,y,title in empty:
             r=max(3,min(7,scale*.37))
-            mark=self.create_oval(x-r,y-r,x+r,y+r,fill=BASE,outline=GOLD,width=1,tags='city_slot')
+            mark=scene.item('oval',x-r,y-r,x+r,y+r,fill=BASE,outline=GOLD,width=1,tags='city_slot')
             self.mapping[mark]=('',title+' · нет отмеченного героя')
         for k,node in sorted(heroes,key=lambda entry:entry[0]==view.key):
             x,y=xy(node)
@@ -433,24 +518,35 @@ class Map(tk.Canvas):
                 size=min(size,max(16,round(scale*1.5)))
             color=GOLD if active else INK
             portrait=self.icons.get(sid,size,'portrait',color)
-            if portrait:item=self.create_image(x,y,image=portrait)
-            else:item=self.create_oval(x-10,y-10,x+10,y+10,fill=BASE,outline=color)
+            tags='city_slot' if k in slots else ()
+            if portrait:item=scene.item('image',x,y,image=portrait,tags=tags)
+            else:item=scene.item('oval',x-10,y-10,x+10,y+10,fill=BASE,outline=color,tags=tags)
             name=labels().get(sid,sid)
             if node in approaches:
                 name+=' · У входа · '+' / '.join(map(caption,approaches[node]))
                 r=size/2+1
-                self.create_oval(x-r,y-r,x+r,y+r,outline=MINT,width=2,tags='bank_hero')
+                scene.item('oval',x-r,y-r,x+r,y+r,outline=MINT,width=2,tags='bank_hero')
             if k in slots:
                 name+=' · '+title+' (оценка)'
-                self.addtag_withtag('city_slot',item)
             self.mapping[item]=(sid,name)
             self.hero_items[item]=k
             if portrait:x,y=x+size*.36,y+size*.36
-            self.create_oval(x-7,y-7,x+7,y+7,fill=color,outline=BASE)
-            self.create_text(x,y,text=str(view.keys.index(k)+1),fill=BASE,font=('Segoe UI',8,'bold'))
+            scene.item('oval',x-7,y-7,x+7,y+7,fill=color,outline=BASE)
+            scene.item('text',x,y,text=str(view.keys.index(k)+1),fill=BASE,font=('Segoe UI',8,'bold'))
         target=getattr(view,'cast_target',None)
         if target in view.seen and view.segment and target!=view.segment[0]:
             tx,ty=xy(target)
             r=max(scale*.6,badge*.66)
-            self.create_oval(tx-r,ty-r,tx+r,ty+r,outline=LILAC,width=2,dash=(5,3),tags='cast_target')
-            self.create_text(tx,ty-r-9,text='Цель',fill=LILAC,font=('Segoe UI',9,'bold'),tags='cast_target')
+            scene.item('oval',tx-r,ty-r,tx+r,ty+r,outline=LILAC,width=2,dash=(5,3),tags='cast_target')
+            scene.item('text',tx,ty-r-9,text='Цель',fill=LILAC,font=('Segoe UI',9,'bold'),tags='cast_target')
+        items=scene.finish()
+        # A guard tooltip or an icon position at another scale can change
+        # even when this scale draws exactly the same shapes.
+        if not switching:
+            for other in list(self.layers):
+                if other!=layer:
+                    self.delete(other)
+                    del self.layers[other]
+        self.addtag_withtag(layer,'!overlay&&!fog&&!compass')
+        self.addtag_withtag('overlay',layer)
+        self.layers[layer]=(self.hero_items,self.mapping,self.guard_zones,items)

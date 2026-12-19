@@ -66,6 +66,20 @@ def environment(identity):
     pid,start,path=identity
     return dict(os.environ,OE_PID=str(pid),OE_START=str(start),OE_GAME=path)
 
+def claim_recorder(pid, role):
+    """Keep the handle open for the lifetime of the controller or writer."""
+    create=kernel.CreateMutexW
+    create.argtypes=(w.LPVOID,w.BOOL,w.LPCWSTR)
+    create.restype=w.HANDLE
+    c.set_last_error(0)
+    handle=w.HANDLE(create(None,False,fr'Local\OldenEraAnalyzer-{pid}-{role}'))
+    error=c.get_last_error()
+    if not handle:raise c.WinError(error)
+    if error==183:
+        kernel.CloseHandle(handle)
+        return None
+    return handle
+
 def connect():
     if not os.getenv('OE_PID'):
         raise RuntimeError('Выберите процесс в анализаторе')

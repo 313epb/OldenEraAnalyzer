@@ -977,6 +977,11 @@ class App:
             except (OSError,ValueError) as err:
                 messagebox.showerror('Запись недоступна',str(err),parent=dialog)
                 return
+            lease=game_process.claim_recorder(identity[0],'controller')
+            if lease is None:
+                messagebox.showwarning('Запись уже идёт','Эту игру уже записывает другое окно Logger.',parent=dialog)
+                return
+            self.recorder_lease=lease
             dialog.destroy()
             self.target=identity
             self.monitor=Monitor()
@@ -1040,7 +1045,12 @@ class App:
                 self.capture_job=None
         finally:
             try:self.stop_adventure()
-            finally:self.halt()
+            finally:
+                try:self.halt()
+                finally:
+                    if getattr(self,'recorder_lease',None):
+                        game_process.kernel.CloseHandle(self.recorder_lease)
+                        self.recorder_lease=None
 
     def begin(self,info):
         self.known=set(archive())
@@ -1075,6 +1085,19 @@ class App:
             self.points_only=False
         from fairplay import BLOCKED
         if self.adventure and self.adventure.poll() is not None:
+            if self.adventure.returncode==26:
+                self.shutdown_capture()
+                text='Запись остановлена · не удалось подтвердить продолжение журнала'
+                self.status.config(text=text)
+                self.scouting.status.config(text=text)
+                for btn in (self.record,self.scout_button):btn.config(text='Выбрать процесс…')
+                return
+            if self.adventure.returncode==25:
+                self.shutdown_capture()
+                self.status.config(text='Эту игру уже записывает другой процесс')
+                self.scouting.status.config(text='Запись открыта в другом окне')
+                for btn in (self.record,self.scout_button):btn.config(text='Выбрать процесс…')
+                return
             if self.adventure.returncode==BLOCKED:self.blocked_generation=generation
             if session and session.network and self.adventure.returncode not in (0,BLOCKED):
                 self.points_only=True
@@ -1090,16 +1113,20 @@ class App:
             self.scouting.active_path=None
             self.follow=False
             return
-        if self.auto and session and session.can_record() and not session.active and not self.proc and not self.adventure and not self.points_only and now>=self.next_scan:
+        if self.auto and session and session.can_record() and not session.active and not self.proc and not self.adventure and now>=self.next_scan:
             cmd=[sys.executable,str(Path(__file__).with_name('adventure.py'))]
             if self.resume_log:cmd.append(self.resume_log)
             self.adventure=self.launch_capture(cmd,env=self.capture_environment(),
                 creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0),stderr=subprocess.DEVNULL)
+            self.points_only=False
             self.resume_log=None
             self.scan_time=time.time()
         net_path=None
         if self.auto and session and session.network and self.points_only and session.can_log_points():
-            try:net_path=session.save_points(self.scouting.library.root)
+            from scout_journal import match_path
+            try:
+                if not match_path(self.scouting.library.root,session):
+                    net_path=session.save_points(self.scouting.library.root)
             except (OSError,ValueError):pass
         # The idle archive has no writer. Imports, deletes and restores explicitly refresh it.
         # The fallback writer only changes the archive after a confirmed interaction.
@@ -1127,12 +1154,22 @@ class App:
         if self.auto and session and session.loading:text='Загрузка карты · запись на паузе'
         if self.adventure:
             paths=self.scouting.paths
-            if paths and paths[0].stat().st_mtime>=self.scan_time and paths[0] in self.scouting.library.index:
+            active_path=None
+            if session.network:
+                marker=DATA/'outputs'/'active-adventure.txt'
+                try:
+                    writer,filename=marker.read_text(encoding='utf8').split()
+                    if writer==str(self.adventure.pid) and marker.stat().st_mtime>=self.scan_time-1 and Path(filename).name==filename:
+                        active_path=self.scouting.library.root/filename
+                except (OSError,ValueError):pass
+            elif paths and paths[0].stat().st_mtime>=self.scan_time:
+                active_path=paths[0]
+            if active_path and active_path in self.scouting.library.index:
                 text='● Запись' if not session.network else f'● Сеть · Сторона {session.side+1} · День {session.day}'
-                self.scouting.active_path=paths[0]
-                if previous!=paths[0] and self.sections.index('current')==0 and self.scouting.overview:
-                    info=self.scouting.library.index[paths[0]]
-                    key=info['game'],paths[0],max(info['days'])
+                self.scouting.active_path=active_path
+                if previous!=active_path and self.sections.index('current')==0 and self.scouting.overview:
+                    info=self.scouting.library.index[active_path]
+                    key=info['game'],active_path,max(info['days'])
                     if key in self.day_nodes:self.select_context(key)
             else:text='Подключаюсь к игре…'
         if session and session.network and self.adventure and not self.proc:self.status.config(text=text)

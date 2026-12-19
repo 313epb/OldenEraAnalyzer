@@ -56,6 +56,10 @@ class Journal:
         self.guards={}
         self.guards_started=False
 
+    def restore_guards(self,guards):
+        self.restored=guards
+        self.guards_started=guards is not None
+
     def write(self,data):
         line=json.dumps(data,ensure_ascii=False,separators=(',',':'))+'\n'
         with self.lock:
@@ -63,6 +67,10 @@ class Journal:
             self.out.flush()
 
     def update_guards(self,active,stamp):
+        if getattr(self,'restored',None) is not None:
+            self.guards={n:active[n]['start'] if n in active and active[n]['ranges']==ranges else None
+                         for n,ranges in self.restored.items()}
+            self.restored=None
         changes={str(n):g['ranges'] for n,g in active.items() if self.guards.get(n)!=g['start']}
         changes.update({str(n):None for n in self.guards.keys()-active.keys()})
         if changes or not self.guards_started:self.write({'time':stamp,'guards':changes})
@@ -79,6 +87,46 @@ def apply_guards(history,active,event):
             entry=dict(node=node,start=event['time'],units=list(bands),ranges=bands)
             history.append(entry)
             active[node]=entry
+
+def same_match(header,session):
+    if not (header.get('multiplayer') and header.get('owner')==session.side
+            and header.get('seed')==session.seed and session.ready_at is not None):
+        return False
+    if 'match_start' in header:return header['match_start']==session.ready_at
+    # Older Logger versions only stored the time of the first snapshot.
+    return header.get('time',0)>=session.ready_at and header.get('title')==session.recording_title()
+
+def match_path(root,session):
+    if session.ready_at is None:return
+    for path in sorted(root.glob('*.jsonl'),reverse=True):
+        if path.is_symlink():continue
+        try:
+            with path.open('rb') as f:header=json.loads(f.readline())
+            if isinstance(header,dict) and same_match(header,session):return path
+        except (OSError,ValueError,TypeError):continue
+
+def recover_turn(path,session,state,visible):
+    previous=None
+    seen=set()
+    guards=None
+    with path.open('rb') as f:
+        for line in f:
+            if not line.endswith(b'\n'):return
+            data=json.loads(line)
+            if previous is None and not same_match(data,session):return
+            if 'guards' in data:
+                if guards is None:guards={}
+                for node,bands in data['guards'].items():
+                    if bands:guards[int(node)]=bands
+                    else:guards.pop(int(node),None)
+                continue
+            previous=decode(data,previous)
+            seen.update(previous['new'])
+    if not previous or previous['day']>state['day'] or not seen<=visible:return
+    if any(previous[key]!=state[key] for key in ('w','h')):return
+    saved={key:previous[key] for key in state}
+    saved['banks']=previous.get('banks',{})
+    return saved,seen,guards
 
 def resume_snapshot(path,seed,state,seen):
     """Only continue an explicitly selected, unchanged local turn."""

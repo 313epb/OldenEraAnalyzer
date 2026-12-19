@@ -6,6 +6,16 @@ ROOT=Path(__file__).resolve().parent
 sys.path.insert(0,str(ROOT/'.viewer_deps'))
 from PIL import Image,ImageTk,ImageDraw,ImageOps,ImageEnhance,ImageChops,ImageFilter
 
+def expand_shadow(alpha):
+    # A square 5x5 maximum is the horizontal maximum followed by the vertical one.
+    w,h=alpha.size
+    for dx,dy in ((1,0),(0,1)):
+        source=alpha
+        for offset in (-2,-1,1,2):
+            x,y=dx*offset,dy*offset
+            alpha=ImageChops.lighter(alpha,source.crop((x,y,x+w,y+h)))
+    return alpha
+
 class Icons:
     def __init__(self,parent):
         self.parent=parent
@@ -92,7 +102,7 @@ class Icons:
                 alpha=ImageChops.multiply(art.getchannel('A'),mask)
                 art.putalpha(alpha)
                 shade=Image.new('RGBA',base.size,'#06101a')
-                shade.putalpha(alpha.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.GaussianBlur(1.6)))
+                shade.putalpha(expand_shadow(alpha).filter(ImageFilter.GaussianBlur(1.6)))
                 base.alpha_composite(shade,(0,2))
                 base.alpha_composite(art)
                 if tile:
