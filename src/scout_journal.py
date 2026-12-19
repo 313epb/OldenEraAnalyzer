@@ -1,21 +1,42 @@
 """Lossless scouting snapshots and independent, time-stamped guard events."""
 import json
-from itertools import groupby
 from threading import Lock
+
+
+def pack_cells(cells):
+    runs=[]
+    for n in cells:
+        if runs and runs[-2]+runs[-1]==n:runs[-1]+=1
+        else:runs.extend((n,1))
+    return runs
+
+
+def unpack_cells(runs):
+    if len(runs)%2:raise ValueError('incomplete cell run')
+    result=[]
+    for i in range(0,len(runs),2):
+        start,length=runs[i:i+2]
+        if not 0<=start<start+length<=1000000 or len(result)+length>1000000:
+            raise ValueError('invalid cell run')
+        result.extend(range(start,start+length))
+    return result
 
 
 def encode(row,previous=None):
     if previous is None or row['day']!=previous['day']:
         data=row.copy()
         if 'zone' in row:
-            # Consecutive cells in each map strip need only a start and length.
-            data['zone_runs']=[]
-            for _,group in groupby(enumerate(data.pop('zone')),lambda pair:pair[1]-pair[0]):
-                cells=[n for _,n in group]
-                data['zone_runs'].extend((cells[0],len(cells)))
+            if data.get('new')==data['zone']:
+                data.pop('new')
+                data['new_zone']=True
+            data['zone_runs']=pack_cells(data.pop('zone'))
         return data
     data={'day':row['day'],'time':row['time'],'delta':1}
-    if row['new']:data['new']=row['new']
+    cells=row['new']
+    if cells:
+        runs=pack_cells(cells) if len(cells)>=12 else None
+        if runs and len(runs)+2<len(cells):data['new_runs']=runs
+        else:data['new']=cells
     if row.get('banks')!=previous.get('banks'):
         old_banks=previous.get('banks',{})
         data['checked']={k:v for k,v in row.get('banks',{}).items() if old_banks.get(k)!=v}
@@ -24,28 +45,41 @@ def encode(row,previous=None):
     heroes=row['heroes']
     old=previous['heroes']
     if list(heroes)!=list(old):
-        data['heroes']=heroes
-    elif heroes!=old:
-        data['changes']={k:{field:value for field,value in h.items() if old[k].get(field)!=value}
-                         for k,h in heroes.items() if h!=old[k]}
+        data['roster']=list(heroes)
+    if heroes!=old:
+        changes={}
+        for key,hero in heroes.items():
+            prior=old.get(key)
+            if prior is None:
+                changes[key]=hero
+            elif prior.keys()!=hero.keys():
+                # Legacy records may lack later fields. Never retain removed keys.
+                data.pop('roster',None)
+                data['heroes']=heroes
+                return data
+            elif hero!=prior:
+                changes[key]={k:v for k,v in hero.items() if prior[k]!=v}
+        if changes:data['changes']=changes
     return data
 
 
 def decode(data,previous=None):
     if 'zone_runs' in data:
-        runs=data.pop('zone_runs')
-        data['zone']=[n for a,length in zip(runs[::2],runs[1::2]) for n in range(a,a+length)]
+        data['zone']=unpack_cells(data.pop('zone_runs'))
+        if data.pop('new_zone',False):data['new']=data['zone'].copy()
+    if 'new_runs' in data:data['new']=unpack_cells(data.pop('new_runs'))
     if not data.pop('delta',False):return data
     changes=data.pop('changes',None)
+    roster=data.pop('roster',None)
     row={k:previous[k] for k in ('battle','active','res','w','h','heroes')}
     row['new']=[]
     if 'banks' in previous:row['banks']=previous['banks']
     if 'checked' in data:row['banks']={**row.get('banks',{}),**data.pop('checked')}
     row.update(data)
-    if changes:
+    if changes or roster is not None:
         heroes=row['heroes'].copy()
-        for k,fields in changes.items():heroes[k]={**heroes[k],**fields}
-        row['heroes']=heroes
+        for k,fields in (changes or {}).items():heroes[k]={**heroes.get(k,{}),**fields}
+        row['heroes']=heroes if roster is None else {k:heroes[k] for k in roster}
     return row
 
 

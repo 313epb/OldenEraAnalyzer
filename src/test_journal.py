@@ -23,6 +23,17 @@ class JournalTests(unittest.TestCase):
                 self.assertNotIn('res',event)
             history.append(decode(json.loads(json.dumps(event)),previous))
         self.assertEqual(history,rows)
+        packed=encode(joined,moved)
+        self.assertNotIn('heroes',packed)
+        self.assertEqual(packed['changes']['1'],{'node':9,'mp':25})
+        self.assertEqual(packed['changes']['2'],joined['heroes']['2'])
+        self.assertEqual(encode(lost,joined)['changes'],{'1':{'node':10,'mp':24}})
+        for keys in (['2','1'],['1'],[]):
+            row=dict(joined,heroes={k:joined['heroes'][k] for k in keys})
+            self.assertNotIn('changes',encode(row,joined))
+            restored=decode(encode(row,joined),joined)
+            self.assertEqual(list(restored['heroes']),keys)
+            self.assertEqual(restored,row)
 
     def test_guard_events(self):
         out=io.StringIO()
@@ -306,3 +317,51 @@ class ImportantObjectsTests(unittest.TestCase):
             groups=important_objects(objects+objects,{mark(2,'b'):3,mark(3,'r'):2})
         self.assertEqual(groups,((((0,'p'),None),),(((2,'b'),3),),
                                  (((1,'a'),None),((5,'a'),None))))
+
+class CompactLogsTests(unittest.TestCase):
+    def test_positions_recover_after_missing_or_partial_line(self):
+        from replay import pack_position,position_records,POSITION_INTERVAL
+        rows=[]
+        frames=[]
+        previous=None
+        for i in range(POSITION_INTERVAL+3):
+            unit=dict(uid=1,cell=[i,0],stats={'hp':10},top_hp=10)
+            frame=dict(active=1,heroes=[None,None],units=[unit],queue=[1],options=None)
+            data=pack_position(frame,previous,i%POSITION_INTERVAL)
+            rows.append(json.dumps(dict(time=str(i),after_event=i,**data)))
+            frames.append(dict(time=str(i),after_event=i,**frame))
+            previous=frame
+        self.assertIn('unit_changes',rows[1])
+        self.assertEqual(list(position_records(rows)),frames)
+        self.assertEqual(list(position_records(rows[:1]+rows[2:])),frames[:1]+frames[POSITION_INTERVAL:])
+        self.assertEqual(list(position_records(rows+['{"frame_'])),frames)
+        self.assertEqual(list(position_records([json.dumps(f) for f in frames])),frames)
+
+    def test_stack_replacement_and_effect_removal(self):
+        from replay import pack_position,position_records
+        rows=[]
+        previous=None
+        for step,units in enumerate([[dict(uid=2,shackled=True)],[dict(uid=2)],
+                                     [dict(uid=4)],[],[dict(uid=4)]]):
+            frame=dict(units=units,heroes=[None,None])
+            rows.append(json.dumps(pack_position(frame,previous,step)))
+            previous=frame
+        restored=list(position_records(rows))
+        self.assertNotIn('shackled',restored[1]['units'][0])
+        self.assertEqual(restored[2]['units'],[dict(uid=4)])
+        self.assertEqual(restored[3]['units'],[])
+        self.assertEqual(restored[4],frame)
+
+    def test_exploration_ranges(self):
+        cells=list(range(4,45))+[78,91]
+        first=dict(day=1,w=20,h=20,zone=cells,active='1',time=1,
+                   heroes={},battle=False,res={},new=cells)
+        event=encode(first)
+        self.assertTrue(event['new_zone'])
+        self.assertEqual(decode(event),first)
+        second=dict(first,time=2,new=list(range(100,150)))
+        del second['zone']
+        event=encode(second,first)
+        self.assertEqual(event['new_runs'],[100,50])
+        self.assertEqual(decode(event,first),second)
+        with self.assertRaises(ValueError):decode({'new_runs':[0,1000001]})

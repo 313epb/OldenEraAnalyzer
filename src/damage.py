@@ -102,7 +102,8 @@ def predict(frame,options):
 
 def report(folder):
     folder=Path(folder)
-    frames=[json.loads(line) for line in (folder/'positions.jsonl').read_text(encoding='utf8').splitlines()]
+    from replay import records
+    frames=records(folder/'positions.jsonl')
     result=[]
     for i,f in enumerate(frames,1):
         if not f.get('options'):continue
