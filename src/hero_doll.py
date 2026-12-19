@@ -58,7 +58,8 @@ def skill_rows(skills):
 
 
 class Doll:
-    def __init__(self,parent,icons):
+    def __init__(self,parent,icons,pinned=False):
+        self.pinned=pinned
         self.parent=parent
         self.icons=icons
         self.key=self.timer=self.win=None
@@ -93,13 +94,26 @@ class Doll:
         self.key=key
         self.timer=self.parent.after(190,lambda:self.show(sid,hero.get('equipment'),seed,day,stamp,identity))
 
-    def show(self,sid,gear,seed,day,stamp,identity):
+    def open_snapshot(self,data,network=False):
+        from datetime import datetime
+        hero,seed,day,stamp,identity=data
+        self.hide()
+        sid=hero['sid']
+        gear=hero.get('equipment')
+        self.key=(hero.get('skills'),gear,hero.get('preset'))
+        self.title=f"Разбежка · {labels().get(sid,sid)} · День {day} · {datetime.fromtimestamp(stamp):%H:%M:%S}"
+        self.show(sid,gear,seed,day,stamp,identity,allow_save=not network)
+
+    def show(self,sid,gear,seed,day,stamp,identity,allow_save=True):
         self.timer=None
         if (isinstance(gear,list) and len(gear)==14 and all(
                 v is None or (isinstance(v,list) and len(v)==2 and isinstance(v[0],str)
                 and isinstance(v[1],int)) for v in gear)):
             preset=self.key[-1]
             self.draw(sid,gear,f'Набор {preset+1} из 3 · в записи' if preset in (0,1,2) else 'Экипировка в записи',self.key[-3])
+            return
+        if not allow_save:
+            self.draw(sid,None,'Экипировка не записана',self.key[-3])
             return
         token=self.generation
         result=queue.SimpleQueue()
@@ -120,7 +134,12 @@ class Doll:
     def draw(self,sid,gear,source,skills=None):
         win=self.win=tk.Toplevel(self.parent)
         win.withdraw()
-        win.overrideredirect(True)
+        if self.pinned:
+            win.title(self.title)
+            win.protocol('WM_DELETE_WINDOW',self.hide)
+            win.bind('<Escape>',lambda e:self.hide())
+            win.resizable(False,False)
+        else:win.overrideredirect(True)
         win.transient(self.parent.winfo_toplevel())
         count=sum(bool(x) for x in gear or ())
         step=min(18,max(14,(win.winfo_screenheight()-480)//max(1,count)))
@@ -186,6 +205,15 @@ class Doll:
                     label=text(407,y+sub//2,bonus or 'Бонусы не выбраны',TEAL if bonus else DIM,9,'w')
                     if c.bbox(label)[2]>width-10:c.itemconfigure(label,font=('Segoe UI',8))
                     y+=sub
+        if self.pinned:
+            root=self.parent.winfo_toplevel()
+            x=root.winfo_rootx()+(root.winfo_width()-width)//2
+            y=root.winfo_rooty()+(root.winfo_height()-height)//2
+            win.geometry(f'+{max(0,min(x,win.winfo_screenwidth()-width-8))}+{max(0,min(y,win.winfo_screenheight()-height-44))}')
+            win.deiconify()
+            win.lift()
+            win.focus_set()
+            return
         x=self.x+18 if self.x+width+25<win.winfo_screenwidth() else self.x-width-20
         y=max(0,min(self.y-40,win.winfo_screenheight()-height-38))
         win.geometry(f'+{max(0,x)}+{y}')

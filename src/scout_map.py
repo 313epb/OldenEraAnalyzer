@@ -561,8 +561,9 @@ class Map(tk.Canvas):
             self.mapping[item]=(sid,name)
             self.hero_items[item]=k
             if portrait:x,y=x+size*.36,y+size*.36
-            scene.item('oval',x-7,y-7,x+7,y+7,fill=color,outline=BASE)
-            scene.item('text',x,y,text=str(view.keys.index(k)+1),fill=BASE,font=('Segoe UI',8,'bold'))
+            number=scene.item('oval',x-7,y-7,x+7,y+7,fill=color,outline=BASE)
+            digit=scene.item('text',x,y,text=str(view.keys.index(k)+1),fill=BASE,font=('Segoe UI',8,'bold'))
+            self.hero_items[number]=self.hero_items[digit]=k
         target=getattr(view,'cast_target',None)
         if target in view.seen and view.segment and target!=view.segment[0]:
             tx,ty=xy(target)
