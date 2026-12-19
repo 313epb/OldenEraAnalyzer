@@ -362,7 +362,7 @@ class Scouting:
         from hero_doll import control_icon,SpellBook
         self.book=SpellBook(parent,self.icons)
         self.book_button=button(heading,'Книга магии',self.open_book)
-        self.doll_button=button(heading,'Кукла',lambda:self.open_doll(self.key),GOLD)
+        self.doll_button=button(heading,'Кукла',lambda:self.pinned_doll.hide() if self.pinned_doll.win else self.open_doll(self.key),GOLD)
         for btn in (self.book_button,self.doll_button):
             btn.image=control_icon(btn,btn is self.book_button)
             btn.config(image=btn.image,state='disabled',width=32,height=32)
@@ -518,6 +518,7 @@ class Scouting:
             self.open_doll(press[2])
 
     def open_book(self):
+        if self.book.window:return self.book.hide()
         data=self.hero_data(self.key)
         if not data:return
         self.stop()
