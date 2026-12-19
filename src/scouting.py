@@ -142,6 +142,23 @@ def battle_links(records,day,entries):
         links.append((stamp,folder,labels().get(sid,sid)))
     return sorted(links)
 
+def map_casts(previous,current,day):
+    if 'magic' not in previous or previous.get('sid')!=current.get('sid'):return []
+    result=[]
+    for sid,(count,last) in current.get('magic',{}).items():
+        if last!=day or count<1:continue
+        old,when=previous['magic'].get(sid,(0,0))
+        uses=count-old if when==day else max(1,count-old)
+        if uses>0:result.append((sid,uses))
+    return result
+
+def spell_title(casts):
+    names=labels()
+    def title(sid):
+        key='neutral_1_magic_change_use_necromancy' if sid=='change_use_necromancy' else sid
+        return names.get(key+'_name',names.get(key,sid))
+    return ', '.join(title(sid)+(f' ×{n}' if n>1 else '') for sid,n in casts)
+
 def movements(records,day):
     """Contiguous movement by one hero, including the rewards before the next departure."""
     runs=[]
@@ -153,17 +170,23 @@ def movements(records,day):
             old=prev['heroes']
             switched=next((k for k,h in heroes.items() if k in old and (
                 h.get('skills')!=old[k].get('skills') or h.get('preset')!=old[k].get('preset') or h.get('equipment')!=old[k].get('equipment'))),None)
-            actor=switched or r.get('active')
+            casts={}
+            if not r['battle'] and not prev['battle']:
+                for k,h in heroes.items():
+                    if k in old and (used:=map_casts(old[k],h,day)):casts[k]=used
+            actor=next(iter(casts),None) or switched or r.get('active')
             if actor not in heroes:actor=next(iter(heroes),None)
-            event=actor is not None and (r.get('banks')!=prev.get('banks') or switched is not None)
+            changed=actor is not None and (r.get('banks')!=prev.get('banks') or switched is not None)
             for k,h in heroes.items():
                 if k not in old:continue
                 moved=old[k]['node']!=h['node']
-                if not moved and not (event and k==actor):continue
+                event=k in casts or (changed and k==actor)
+                if not moved and not event:continue
                 if event or not runs or runs[-1]['hero']!=k or runs[-1].get('event'):
                     if runs:runs[-1]['end']=i
                     runs.append(dict(hero=k,start=i,end=i+1,path=[old[k]['node']]))
                     if event:runs[-1]['event']=True
+                    if k in casts:runs[-1]['casts']=casts[k]
                 if moved:runs[-1]['path'].append(h['node'])
         if runs:runs[-1]['end']=i+1
         prev=r
@@ -529,6 +552,7 @@ class Scouting:
         self.stats,self.log,self.seen,self.fresh,total,unknown=self.cache[end]
         self.keys=list(self.stats)
         self.segment=run['path'] if run else []
+        self.current_cast=run.get('casts') if run else None
         self.new_cells=(set().union(*(set(r['new']) for r in self.records[left:end])) & self.zone
                         if run else self.fresh)
         if not i and not self.overview:self.new_cells=set()
@@ -571,7 +595,8 @@ class Scouting:
             self.list.selection_set(self.key)
             self.list.see(self.key)
         desc='Весь ход' if self.overview else f'Этап {i} / {len(self.runs)}' if i else 'Начало хода'
-        self.progress.config(text=f'{desc}   ·   +{len(self.new_cells)} клеток')
+        detail='✦ '+spell_title(self.current_cast) if self.current_cast else f'+{len(self.new_cells)} клеток'
+        self.progress.config(text=f'{desc}   ·   {detail}')
         self.info.config(text=f"{self.records[0]['title']}   /   День {self.day}    ·    Разведано {len(self.seen)} из {len(self.zone)}  ({len(self.seen)/max(1,len(self.zone)):.1%})")
         self.show_detail()
 
@@ -623,6 +648,10 @@ class Scouting:
             self.hero.config(text='  '+labels().get(h['sid'],h['sid']),image=self.icons.get(h['sid'],38,'portrait',GOLD) or '')
             preset=f"  ·  Набор {h['preset']+1}" if h.get('preset') in (0,1,2) else ''
             self.metrics.config(text=f"{st['mp']} ОД · Осталось {h['mp']} · {h['xp']} опыта{preset}",wraplength=280)
+            history=[f"Этап {i} · {spell_title(run['casts'])}"
+                     for i,run in enumerate(self.runs,1) if run.get('casts') and run['hero']==self.key
+                     and (self.overview or i<=self.stage)]
+            if history:block('✦ Заклинания на карте','\n'.join(history))
             if st['res']:chips('Собрано за день · оценка',st['res'])
             else:block('Собрано за день · оценка','Нет отмеченных наград')
         else:

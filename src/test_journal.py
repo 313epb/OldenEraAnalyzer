@@ -179,6 +179,22 @@ class LoggerTests(unittest.TestCase):
         self.assertEqual(set(cliff_edges({0,1,2,3},3,heights,set())),{(0,1,False)})
         self.assertEqual(set(cliff_edges({0,1},3,heights,{0})),{(0,1,True)})
 
+    def test_world_spell_counter(self):
+        from scouting import movements
+        hero=dict(sid='hero',node=42,magic={})
+        def frame(t,n,battle=False,node=42):
+            magic={'change_use_necromancy':[n,2]} if n else {}
+            return dict(day=2,time=t,battle=battle,active='x',heroes={'h':dict(hero,node=node,magic=magic)})
+        rows=[frame(0,0),frame(1,1),frame(2,1),frame(3,3),frame(4,3,node=43)]
+        runs=movements(rows,2)
+        self.assertEqual([r.get('casts') for r in runs],
+                         [[('change_use_necromancy',1)],[('change_use_necromancy',2)],None])
+        self.assertEqual(runs[0]['hero'],'h')
+        self.assertEqual(runs[0]['path'],[42])
+        self.assertEqual(movements(rows[:1],2),[])
+        self.assertEqual(movements([frame(0,0),frame(1,1,True)],2),[])
+        self.assertEqual(movements([frame(0,1),frame(1,1)],2),[])
+
     def test_blocked_modes(self):
         from fairplay import allowed,require_play
         import struct,sys
