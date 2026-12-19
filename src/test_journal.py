@@ -5,6 +5,14 @@ from scout_journal import Journal,encode,decode,apply_guards
 
 
 class JournalTests(unittest.TestCase):
+    def test_book_pages(self):
+        from hero_doll import book_pages
+        from unittest.mock import patch
+        with patch('hero_doll.world_ids',return_value={'map'}):
+            hero=dict(world_spells=['unused','map'],spells=[['map',1,True],['battle',2,True]])
+            self.assertEqual(book_pages(hero),({'unused':'','map':'Ур. 1'},{'battle':'Ур. 2'}))
+            self.assertEqual(book_pages({'magic':{'old':[1,2]}}),({'old':''},{}))
+
     def test_lossless_history(self):
         hero=dict(node=9,sid='hero',army={'u':3},mp=25,xp=0)
         first=dict(day=1,w=20,h=20,zone=[0,1,2,20,21,50],active='1',time=1,

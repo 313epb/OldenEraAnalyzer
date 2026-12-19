@@ -333,12 +333,30 @@ class Scouting:
         self.remove_button.pack(side='left')
         self.trash_button=button(trash,'Корзина  ▾',self.restore_menu)
         self.trash_button.pack(side='right')
-        self.tree=ttk.Treeview(left,show='tree',selectmode='browse')
+        style=ttk.Style(left)
+        style.layout('Inset.Treeview',[('Treeview.treearea',{'sticky':'nswe'})])
+        def framed(host):
+            rim=tk.Canvas(host,bg=PANEL,highlightthickness=0,bd=0,width=1,height=1)
+            def paint(event):
+                w,h=event.width-1,event.height-1
+                rim.delete('trim')
+                rim.create_rectangle(2,2,w-2,h-2,outline='#416077',tags='trim')
+                for x,dx in ((2,1),(w-2,-1)):
+                    for y,dy in ((2,1),(h-2,-1)):
+                        rim.create_line(x+16*dx,y,x+5*dx,y,x,y+5*dy,x,y+16*dy,fill='#cf9e57',tags='trim')
+                        rim.create_rectangle(x-1,y-1,x+1,y+1,outline=GOLD,tags='trim')
+            rim.bind('<Configure>',paint)
+            return rim
+        archive=framed(left)
+        archive.pack(fill='both',expand=True,padx=6)
+        inner=tk.Frame(archive,bg=PANEL)
+        inner.pack(fill='both',expand=True,padx=6,pady=6)
+        self.tree=ttk.Treeview(inner,style='Inset.Treeview',show='tree',selectmode='browse')
         self.tree.column('#0',width=225,minwidth=150)
         self.game_font=Font(root=self.tree,family='Segoe UI',size=9,weight='bold')
         self.tree.tag_configure('game',foreground=GOLD,font=self.game_font)
         self.tree.tag_configure('run',foreground=DIM)
-        scroll=ttk.Scrollbar(left,command=self.tree.yview)
+        scroll=ttk.Scrollbar(inner,command=self.tree.yview)
         scroll.pack(side='right',fill='y')
         self.tree.config(yscrollcommand=scroll.set)
         self.tree.pack(fill='both',expand=True)
@@ -352,9 +370,15 @@ class Scouting:
         right.pack_propagate(False)
         heading=tk.Frame(right,bg=PANEL)
         heading.pack(fill='x',padx=12,pady=(10,3))
+        from hero_doll import control_icon,SpellBook
+        self.book=SpellBook(parent,self.icons)
+        self.book_button=button(heading,'Книга магии',self.open_book)
         self.doll_button=button(heading,'Кукла',lambda:self.open_doll(self.key),GOLD)
-        self.doll_button.config(state='disabled')
-        self.doll_button.pack(side='right')
+        for btn in (self.book_button,self.doll_button):
+            btn.image=control_icon(btn,btn is self.book_button)
+            btn.config(image=btn.image,state='disabled',width=32,height=32)
+            btn.pack(side='right',padx=(3,0))
+        self.body.bind('<Unmap>',lambda e:self.book.hide(),add='+')
         self.hero=label(heading,'Герои',GOLD,14,True,anchor='w',compound='left')
         self.hero.pack(side='left',fill='x',expand=True)
         self.hero.bind('<Button-1>',lambda e:self.open_doll(self.key))
@@ -362,9 +386,11 @@ class Scouting:
         self.metrics.pack(anchor='w',padx=12,pady=(0,10))
         self.links=tk.Frame(right,bg=PANEL)
         self.links.pack(fill='x',padx=10)
-        self.list=ttk.Treeview(right,show='tree',selectmode='browse',height=5)
+        roster=framed(right)
+        roster.pack(fill='x',padx=10)
+        self.list=ttk.Treeview(roster,style='Inset.Treeview',show='tree',selectmode='browse',height=5)
         self.list.column('#0',width=245,minwidth=150)
-        self.list.pack(fill='x',padx=10)
+        self.list.pack(fill='x',padx=6,pady=6)
         self.list.bind('<<TreeviewSelect>>',self.select_hero)
         self.important_key=None
         self.important_rows={}
@@ -383,9 +409,18 @@ class Scouting:
             self.important_buttons.append(b)
         style=ttk.Style(nav)
         style.configure('Important.Treeview',rowheight=27,font=('Segoe UI',9))
-        grid=self.important_grid=tk.Frame(nav,bg=PANEL)
+        style.layout('Important.Treeview',style.layout('Inset.Treeview'))
+        self.important_grid=framed(nav)
+        grid=tk.Frame(self.important_grid,bg=PANEL)
+        grid.pack(fill='x',padx=6,pady=6)
         tree=self.important_list=ttk.Treeview(grid,show='tree',columns=('coords',),
-            height=3,selectmode='browse',style='Important.Treeview',cursor='hand2')
+            height=5,selectmode='browse',style='Important.Treeview',cursor='hand2')
+        def fit_lists(event):
+            rows=max(3,min(5,(event.height-340)//68))
+            if int(tree['height'])!=rows:
+                tree.configure(height=rows)
+                self.list.configure(height=rows)
+        right.bind('<Configure>',fit_lists,add='+')
         tree.column('#0',width=188,minwidth=100)
         tree.column('coords',width=68,stretch=False,anchor='e')
         bar=ttk.Scrollbar(grid,command=tree.yview)
@@ -489,6 +524,14 @@ class Scouting:
         if press and press[2] and self.canvas.hero_at(event)==press[2]:
             self.open_doll(press[2])
 
+    def open_book(self):
+        data=self.hero_data(self.key)
+        if not data:return
+        self.stop()
+        self.doll.hide()
+        self.book.show(data)
+        self.book.window.lift()
+
     def open_doll(self,key):
         data=self.hero_data(key)
         if not data:return
@@ -523,6 +566,8 @@ class Scouting:
             self.progress.config(text='Нет записей')
             self.info.config(text='Откройте локальную партию для записи')
             self.update_important([])
+            self.book.hide()
+            self.book_button.config(state='disabled')
             self.doll_button.config(state='disabled')
             self.hero.config(text='Герои',image='')
             self.metrics.config(text='')
@@ -971,6 +1016,8 @@ class Scouting:
     def show_detail(self):
         enabled=bool(self.hero_data(self.key))
         self.doll_button.config(state='normal' if enabled else 'disabled')
+        self.book_button.config(state='normal' if enabled else 'disabled')
+        if self.book.window:self.book.show(self.hero_data(self.key))
         self.hero.config(cursor='hand2' if enabled else '')
         t=self.detail
         if self.find_links:t.tag_delete(*self.find_links)

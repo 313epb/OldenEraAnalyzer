@@ -58,6 +58,114 @@ def skill_rows(skills):
     return rows
 
 
+def control_icon(parent,book):
+    from scout_icons import Image,ImageTk,ImageDraw
+    im=Image.new('RGBA',(96,96))
+    d=ImageDraw.Draw(im)
+    if book:
+        for side in (-1,1):
+            def points(*pairs):return [(48+side*x,y) for x,y in pairs]
+            d.polygon(points((0,27),(43,14),(43,77),(0,86)),GOLD)
+            d.polygon(points((2,25),(37,10),(37,69),(2,81)),BASE)
+            d.polygon(points((4,28),(34,15),(34,66),(4,77)),'#ffdea2')
+            for y in (36,47,58):d.line(points((9,y),(29,y-8)),'#855326',4)
+        d.line((48,27,48,85),TEAL,5)
+    else:
+        d.ellipse((33,4,63,34),GOLD)
+        d.polygon([(9,44),(29,34),(48,46),(67,34),(87,44),(92,62),(72,58),(63,76),(70,89),(26,89),(33,76),(24,58),(4,62)],GOLD)
+        d.polygon([(25,44),(48,54),(71,44),(59,73),(37,73)],BASE)
+        d.polygon([(48,50),(56,60),(48,70),(40,60)],TEAL)
+    return ImageTk.PhotoImage(im.resize((24,24),Image.Resampling.LANCZOS),master=parent)
+
+
+@lru_cache(maxsize=1)
+def world_ids():
+    result=set()
+    try:
+        from game_assets import z
+        for path in z.namelist():
+            if path.startswith('DB/magics/world_') and path.endswith('.json'):
+                result.update(m['id'] for m in json.loads(z.read(path).decode('utf-8-sig'),strict=False)['array'])
+    except (ImportError,OSError,KeyError,ValueError,RuntimeError):pass
+    return result
+
+
+def book_pages(hero):
+    world,battle={},{}
+    for sid in hero.get('world_spells',hero.get('magic',{})):
+        world[sid]=''
+    for sid,level,learned in hero.get('spells') or []:
+        page=world if sid in world or sid in world_ids() else battle
+        page[sid]=(f'Ур. {level}' if level else '')+('' if learned else '  ◇')
+    return world,battle
+
+
+class SpellBook:
+    def __init__(self,parent,icons):
+        self.parent,self.icons=parent,icons
+        self.window=None
+
+    def hide(self):
+        if self.window:self.window.destroy()
+        self.window=None
+
+    def show(self,data):
+        if not data:return self.hide()
+        hero,_,day,_,_=data
+        if not self.window:
+            w=self.window=tk.Toplevel(self.parent,bg=BASE)
+            w.title('Книга магии')
+            w.transient(self.parent.winfo_toplevel())
+            w.protocol('WM_DELETE_WINDOW',self.hide)
+            w.bind('<Escape>',lambda e:self.hide())
+            w.geometry('376x368')
+            w.minsize(330,230)
+            header=tk.Frame(w,bg=BASE)
+            header.pack(fill='x',padx=12,pady=10)
+            self.mana=tk.Label(header,bg=BASE,fg=TEAL,font=('Segoe UI',11,'bold'))
+            self.mana.pack(side='right')
+            self.title=tk.Label(header,bg=BASE,fg=GOLD,font=('Segoe UI',11,'bold'),compound='left')
+            self.title.pack(side='left')
+            self.note=tk.Label(w,bg=BASE,fg=DIM,font=('Segoe UI',9),wraplength=310)
+            self.note.pack(side='bottom',pady=5)
+            self.tabs=ttk.Notebook(w)
+            self.tabs.pack(fill='both',expand=True,padx=10)
+            self.rows=[]
+            for title in ('Походные','Боевые'):
+                frame=tk.Frame(self.tabs,bg=BASE)
+                self.tabs.add(frame,text=title)
+                tree=ttk.Treeview(frame,show='tree',columns=('level',),selectmode='none')
+                tree.column('#0',width=225,minwidth=130)
+                tree.column('level',width=68,stretch=False,anchor='center')
+                bar=ttk.Scrollbar(frame,command=tree.yview)
+                tree.configure(yscrollcommand=bar.set)
+                bar.pack(side='right',fill='y')
+                tree.pack(fill='both',expand=True)
+                self.rows.append(tree)
+        names=labels()
+        sid=hero['sid']
+        self.title.config(text=f'  {names.get(sid,sid)} · День {day}',image=self.icons.get(sid,32,'portrait',GOLD) or '')
+        mana=hero.get('mana')
+        self.mana.config(text='Мана  '+(str(mana) if mana is not None else '—'))
+        full=hero.get('spells') is not None
+        notes=[]
+        if 'world_spells' not in hero:notes.append('Походные — только применённые в записи.')
+        if not full:notes.append('Боевые не записаны.')
+        elif any(not s[2] for s in hero['spells']):notes.append('◇  Не изучено постоянно')
+        self.note.config(text=' '.join(notes))
+        def title(k):
+            key='neutral_1_magic_change_use_necromancy' if k=='change_use_necromancy' else k
+            return names.get(key+'_name',names.get(key,k))
+        for i,page in enumerate(book_pages(hero)):
+            tree=self.rows[i]
+            tree.delete(*tree.get_children())
+            known=full if i else 'world_spells' in hero
+            self.tabs.tab(i,text=('Походные','Боевые')[i]+(f'  {len(page)}' if known else ''))
+            if not page:tree.insert('','end',text='Нет заклинаний' if known else 'Нет данных в записи')
+            for k in sorted(page,key=title):
+                tree.insert('','end',text='  '+title(k),image=self.icons.get(k,22) or '',values=(page[k],))
+
+
 class Doll:
     def __init__(self,parent,icons,pinned=False):
         self.pinned=pinned
