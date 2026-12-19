@@ -381,6 +381,7 @@ class Scouting:
         self.list.column('#0',width=245,minwidth=150)
         self.list.pack(fill='x',padx=6,pady=6)
         self.list.bind('<<TreeviewSelect>>',self.select_hero)
+        self.list.bind('<Double-Button-1>',self.center_list_hero)
         self.important_key=None
         self.important_rows={}
         self.important_groups=[[] for _ in IMPORTANT]
@@ -869,6 +870,15 @@ class Scouting:
             link=button(self.links,f'⚔  {title}   {hero}   →',lambda p=path:self.open_battle(p),GOLD)
             link.config(anchor='w',pady=3)
             link.pack(fill='x',pady=(0,4))
+
+    def center_list_hero(self,event):
+        key=self.list.identify_row(event.y)
+        if not key:return
+        self.stop()
+        self.cancel_wheel()
+        self.doll.hide()
+        self.canvas.center_hero(key)
+        return 'break'
 
     def select_hero(self,event=None):
         sel=self.list.selection()
