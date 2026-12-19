@@ -114,6 +114,22 @@ def book_pages(hero):
     return world,battle
 
 
+DOLL_WIDTH=536
+BOOK_WIDTH=376
+BOOK_HEIGHT=368
+
+
+def panel_position(root,height,book=False):
+    # Leave space for both windows, regardless of which one opens first.
+    screen=root.winfo_screenwidth()
+    offset=DOLL_WIDTH+36
+    center=root.winfo_rootx()+(root.winfo_width()-DOLL_WIDTH)//2
+    left=max(8,min(center,screen-offset-BOOK_WIDTH-16))
+    x=max(0,min(left+offset,screen-BOOK_WIDTH-16)) if book else left
+    y=root.winfo_rooty()+(root.winfo_height()-height)//2
+    return f'+{x}+{max(0,min(y,root.winfo_screenheight()-height-56))}'
+
+
 class SpellBook:
     def __init__(self,parent,icons):
         self.parent,self.icons=parent,icons
@@ -132,7 +148,7 @@ class SpellBook:
             w.transient(self.parent.winfo_toplevel())
             w.protocol('WM_DELETE_WINDOW',self.hide)
             w.bind('<Escape>',lambda e:self.hide())
-            w.geometry('376x368')
+            w.geometry(f'{BOOK_WIDTH}x{BOOK_HEIGHT}'+panel_position(self.parent.winfo_toplevel(),BOOK_HEIGHT,True))
             w.minsize(330,230)
             header=tk.Frame(w,bg=BASE)
             header.pack(fill='x',padx=12,pady=10)
@@ -269,7 +285,7 @@ class Doll:
         count=sum(bool(x) for x in gear or ())
         step=16
         rows=skill_rows(skills)
-        width=536
+        width=DOLL_WIDTH
         army=self.army
         stacks=list(army.items()) if isinstance(army,dict) else []
         army_height=30+max(1,(len(stacks)+1)//2)*32
@@ -398,9 +414,7 @@ class Doll:
             win.lift()
             return
         if self.pinned:
-            x=root.winfo_rootx()+(root.winfo_width()-width)//2
-            y=root.winfo_rooty()+(root.winfo_height()-height)//2
-            win.geometry(f'+{max(0,min(x,win.winfo_screenwidth()-width-18))}+{max(0,min(y,win.winfo_screenheight()-height-44))}')
+            win.geometry(panel_position(root,viewport))
             win.deiconify()
             win.lift()
             win.focus_set()
