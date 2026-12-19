@@ -125,7 +125,7 @@ def snapshot(d):
         check(0<=i<len(roster))
         hero=roster[i]
         # Read all fields of a hero together to avoid mixing two moves.
-        cls,owner,node,sid,mp,xp,party=struct.unpack('<Q12xii12xQ40xi4xi20xQ',read(hero,128))
+        cls,owner,node,sid,mp,xp,mana,party=struct.unpack('<Q12xii12xQ40xi4xii16xQ',read(hero,128))
         if hero_type is None:
             check(name(cls)=='Hero')
             hero_type=cls
@@ -141,7 +141,7 @@ def snapshot(d):
         check(0<=preset<3)
         gear,skills=worn(d,hero,preset,xp,i==active)
         check(preset==integer(q(hero+248)+16))
-        heroes[str(i)]=dict(sid=string(sid),node=node,mp=mp,xp=xp,army=army,equipment=gear,preset=preset,skills=skills,magic=map_magic(hero))
+        heroes[str(i)]=dict(sid=string(sid),node=node,mp=mp,xp=xp,mana=mana,army=army,equipment=gear,preset=preset,skills=skills,magic=map_magic(hero))
     resources=struct.unpack('<7Q',read(q(side+48)+16,56))
     res={key:integer(p+24) for key,p in zip(
         ('gold','wood','ore','gemstones','crystals','mercury','dust'),resources)}

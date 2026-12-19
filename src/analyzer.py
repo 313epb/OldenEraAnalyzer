@@ -1064,7 +1064,9 @@ class App:
         self.scouting.active_path=None
         text='Ожидаю локальную партию' if self.auto else 'Запись выключена'
         if self.auto and session and session.network:
-            text='Сетевая партия · чтение памяти отключено'
+            side=f'Моя сторона {session.side+1}' if session.side is not None else 'Своя сторона не определена'
+            day=f' · День {session.day}' if session.day else ''
+            text=f'Сетевая партия · {side}{day} · Запись отключена'
             self.status.config(text=text)
         if self.auto and session and session.loading:text='Загрузка карты · запись на паузе'
         if self.adventure:
