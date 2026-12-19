@@ -60,13 +60,15 @@ def skill_rows(skills):
 class Doll:
     def __init__(self,parent,icons,pinned=False):
         self.pinned=pinned
+        self.army=None
         self.parent=parent
         self.icons=icons
         self.key=self.timer=self.win=None
         self.generation=0
 
     def bind(self,widget,lookup):
-        widget.bind('<Motion>',lambda e:self.motion(e,lookup(e)),add='+')
+        for event in ('<Enter>','<Motion>'):
+            widget.bind(event,lambda e:self.motion(e,lookup(e)),add='+')
         for event in ('<Leave>','<ButtonPress>','<Unmap>'):
             widget.bind(event,lambda e:self.hide(),add='+')
 
@@ -88,11 +90,12 @@ class Doll:
             self.hide()
             return
         self.x,self.y=event.x_root,event.y_root
-        key=(event.widget,sid,identity,seed,day,stamp,hero.get('skills'),hero.get('equipment'),hero.get('preset'))
+        self.army=hero.get('army')
+        key=(event.widget,sid,identity,seed,day,stamp,self.army,hero.get('skills'),hero.get('equipment'),hero.get('preset'))
         if key==self.key:return
         self.hide()
         self.key=key
-        self.timer=self.parent.after(190,lambda:self.show(sid,hero.get('equipment'),seed,day,stamp,identity))
+        self.timer=self.parent.after(120,lambda:self.show(sid,hero.get('equipment'),seed,day,stamp,identity))
 
     def open_snapshot(self,data,network=False):
         from datetime import datetime
@@ -100,6 +103,7 @@ class Doll:
         self.hide()
         sid=hero['sid']
         gear=hero.get('equipment')
+        self.army=hero.get('army')
         self.key=(hero.get('skills'),gear,hero.get('preset'))
         self.title=f"Разбежка · {labels().get(sid,sid)} · День {day} · {datetime.fromtimestamp(stamp):%H:%M:%S}"
         self.show(sid,gear,seed,day,stamp,identity,allow_save=not network)
@@ -115,6 +119,9 @@ class Doll:
         if not allow_save:
             self.draw(sid,None,'Экипировка не записана',self.key[-3])
             return
+        # Older recordings can lack gear. Don't delay the recorded army/skills
+        # while local saves are being scanned.
+        self.draw(sid,None,'Поиск экипировки в сохранениях…',self.key[-3])
         token=self.generation
         result=queue.SimpleQueue()
         def load():
@@ -127,27 +134,45 @@ class Doll:
                 return
             self.timer=None
             items,source,skills=result.get() or (None,'Экипировка не записана',None)
+            if self.win:self.win.destroy()
             self.draw(sid,items,source,self.key[-3] if self.key[-3] is not None else skills)
         threading.Thread(target=load,daemon=True).start()
         done()
 
     def draw(self,sid,gear,source,skills=None):
-        win=self.win=tk.Toplevel(self.parent)
-        win.withdraw()
-        if self.pinned:
-            win.title(self.title)
-            win.protocol('WM_DELETE_WINDOW',self.hide)
-            win.bind('<Escape>',lambda e:self.hide())
-            win.resizable(False,False)
-        else:win.overrideredirect(True)
-        win.transient(self.parent.winfo_toplevel())
+        root=self.parent.winfo_toplevel()
+        screen=root.winfo_screenheight()
         count=sum(bool(x) for x in gear or ())
-        step=min(18,max(14,(win.winfo_screenheight()-480)//max(1,count)))
+        step=min(18,max(14,(screen-480)//max(1,count)))
         height=447+max(1,count)*step
         rows=skill_rows(skills)
-        width=706 if rows else 360
+        width=706
+        army=self.army
+        stacks=list(army.items()) if isinstance(army,dict) else []
+        army_height=36+max(1,(len(stacks)+1)//2)*37
         lines=sum(max(1,len(b)) for _,_,b in rows)
-        height=max(height,min(win.winfo_screenheight()-44,64+len(rows)*32+lines*19))
+        height=max(height,min(screen-54,64+len(rows)*32+lines*19+army_height))
+        # Prefer an overlay within Logger so hover never depends on the window
+        # manager raising a separate popup, including on secondary monitors.
+        if not self.pinned:
+            px=self.x-root.winfo_rootx()
+            py=self.y-root.winfo_rooty()
+            space=root.winfo_width()-px
+            embedded=(max(px,space)>=width+22 and root.winfo_height()>=height+4)
+        else:embedded=False
+        if embedded:
+            win=self.win=tk.Frame(root,bg=BASE)
+        else:
+            win=self.win=tk.Toplevel(self.parent)
+            win.withdraw()
+            if self.pinned:
+                win.title(self.title)
+                win.protocol('WM_DELETE_WINDOW',self.hide)
+                win.bind('<Escape>',lambda e:self.hide())
+                win.resizable(False,False)
+            else:win.overrideredirect(True)
+            win.transient(root)
+
         c=tk.Canvas(win,width=width,height=height,bg=BASE,highlightthickness=1,highlightbackground='#537089')
         c.pack()
         def text(x,y,value,color=DIM,size=9,anchor='center',bold=False):
@@ -182,13 +207,14 @@ class Doll:
             else:text(x,y,'·' if gear else '?','#66829a',13)
             text(x,y+33,caption,GOLD if item else DIM,8)
         if not shown:text(180,451,'Нет надетых артефактов' if gear else 'Нет данных для этого момента',DIM)
+        c.create_rectangle(360,0,width,height,fill='#142436',outline='#354e64')
+        army_top=height-army_height if rows else 0
         if rows:
-            c.create_rectangle(360,0,width,height,fill='#142436',outline='#354e64')
             text(377,18,'Навыки',GOLD,11,'w',True)
             text(width-16,18,'Выбранные бонусы',TEAL,9,'e')
             y=40
-            gap=min(32,(height-48)//(len(rows)+lines))
-            sub=min(19,(height-48-gap*len(rows))//lines)
+            gap=min(32,(army_top-48)//(len(rows)+lines))
+            sub=min(19,(army_top-48-gap*len(rows))//lines)
             for title,level,bonuses in rows:
                 c.create_line(376,y,width-14,y,fill='#354e64')
                 cy=y+gap//2
@@ -205,8 +231,28 @@ class Doll:
                     label=text(407,y+sub//2,bonus or 'Бонусы не выбраны',TEAL if bonus else DIM,9,'w')
                     if c.bbox(label)[2]>width-10:c.itemconfigure(label,font=('Segoe UI',8))
                     y+=sub
+        c.create_line(371,army_top,width-10,army_top,fill='#354e64')
+        text(376,army_top+17,'Армия',GOLD,11,'w',True)
+        if not stacks:
+            text(376,army_top+48,'Нет отрядов' if army=={} else 'Армия не записана',DIM,9,'w')
+        for i,(unit,quantity) in enumerate(stacks):
+            x=370+168*(i%2)
+            y=army_top+51+37*(i//2)
+            icon=self.icons.get(unit,30)
+            if icon:c.create_image(x+15,y,image=icon)
+            title=labels().get(unit+'_name',labels().get(unit,unit))
+            label=text(x+34,y-8,title,INK,9,'w')
+            while len(title)>2 and c.bbox(label)[2]>x+161:
+                title=title[:-1]
+                c.itemconfigure(label,text=title+'…')
+            text(x+34,y+8,'× '+str(quantity),TEAL,10,'w',True)
+        if embedded:
+            x=px+16 if space>=width+22 else px-width-18
+            y=max(0,min(py-40,root.winfo_height()-height-3))
+            win.place(x=x,y=y)
+            win.lift()
+            return
         if self.pinned:
-            root=self.parent.winfo_toplevel()
             x=root.winfo_rootx()+(root.winfo_width()-width)//2
             y=root.winfo_rooty()+(root.winfo_height()-height)//2
             win.geometry(f'+{max(0,min(x,win.winfo_screenwidth()-width-8))}+{max(0,min(y,win.winfo_screenheight()-height-44))}')
@@ -218,3 +264,4 @@ class Doll:
         y=max(0,min(self.y-40,win.winfo_screenheight()-height-38))
         win.geometry(f'+{max(0,x)}+{y}')
         win.deiconify()
+        win.lift()
