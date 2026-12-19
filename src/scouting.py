@@ -656,7 +656,7 @@ class Scouting:
     def advance(self):
         self.timer=None
         if self.stage<len(self.runs):
-            self.show(self.stage+1)
+            self.show(self.stage+1,follow=True)
         if self.stage>=len(self.runs):self.stop()
         else:self.timer=self.parent.after(1800,self.advance)
 
@@ -670,7 +670,7 @@ class Scouting:
         if not self.records:return
         self.stop()
         self.overview=False
-        self.show(max(0,min(i,len(self.runs))))
+        self.show(max(0,min(i,len(self.runs))),follow=True)
 
     def summary(self):
         if not self.records:return
@@ -678,7 +678,7 @@ class Scouting:
         self.overview=True
         self.show(len(self.runs))
 
-    def show(self,i):
+    def show(self,i,follow=False):
         self.doll.hide()
         self.stage=i
         self.scale.set(i)
@@ -750,6 +750,8 @@ class Scouting:
             owner=f'Сторона {side+1}' if isinstance(side,int) else 'Только свои точки'
             self.info.config(text=f"{self.records[0]['title']} · День {self.day} · {owner}")
         self.show_detail()
+        if follow and run:
+            self.canvas.center_hero(run['hero'])
 
     def clear_links(self):
         for item in self.links.winfo_children():item.destroy()
