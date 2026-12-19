@@ -129,7 +129,6 @@ class App:
         style.configure('TNotebook.Tab',background=TILE,foreground=DIM,padding=(7,6))
         style.map('TNotebook.Tab',background=[('selected',EDGE)],foreground=[('selected',INK)])
         self.ai_window=None
-        button(side,'Разбор целей ИИ  ↗',self.open_ai,GOLD).pack(side='bottom',fill='x',padx=8,pady=4,before=self.tree)
         self.emblems=self.scouting.emblems
         self.tree.tag_configure('map',foreground=GOLD,font=('Segoe UI',9,'bold'))
         self.tree.tag_configure('day',foreground=BLUE)
