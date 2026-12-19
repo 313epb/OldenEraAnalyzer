@@ -4,7 +4,7 @@ from functools import lru_cache
 from replay import labels
 from artifact_effects import artifact_effect
 from banks import mark as bank_mark
-from terrain import masks
+from terrain import masks,site_shape,footprint
 
 GOLD='#ffd178'
 MINT='#78e4c8'
@@ -198,7 +198,7 @@ class Map(tk.Canvas):
             self.xview_moveto(max(0,cx-width/(2*sw)))
             self.yview_moveto(max(0,cy-height/(2*sh)))
         def xy(n):return project(n,w,frame,scale,ox,oy)
-        blocked=view.blocked if view.show_blocks else set()
+        blocked={n for n in view.blocked if x0<=n%w<=x1 and y0<=n//w<=y1} if view.show_blocks else set()
         self.barrier_view=ox,oy,scale,x0,y1,w,blocked
         key=(view.path,w,frame,scale,frozenset(view.zone),frozenset(view.seen),
              frozenset(view.new_cells),frozenset(blocked))
@@ -267,14 +267,23 @@ class Map(tk.Canvas):
         anchors+=tuple((*xy(n),blade*2) for n in guards)
         # Place large sites on their actual ground area, before loose pickups.
         fixed={}
+        approaches={}
+        bodies={}
+        mirrored=getattr(view,'mirrored',set())
         movable=[]
         for obj in objects:
             n,sid,_,removed=obj
             kind=category(sid)
-            if kind not in ('Город','Банк') or (removed is not None and removed<=view.until):
+            shape=site_shape(sid,n in mirrored)
+            if (not shape and kind not in ('Город','Банк')) or (removed is not None and removed<=view.until):
                 movable.append(obj)
                 continue
-            offsets=masks().get(sid.removeprefix('custom_'),(None,()))[1]
+            if shape:
+                for tile in footprint(n,w,view.records[0]['h'],shape[0]) & view.seen:
+                    bodies[tile]=sid
+                for tile in footprint(n,w,view.records[0]['h'],shape[1]) & view.seen:
+                    approaches.setdefault(tile,[]).append(sid)
+            offsets=shape[0] if shape else masks().get(sid.removeprefix('custom_'),(None,()))[1]
             if not offsets:
                 movable.append(obj)
                 continue
@@ -288,9 +297,16 @@ class Map(tk.Canvas):
             else:
                 cx=x+scale*sum(u for u,v in offsets)/len(offsets)
                 cy=y-scale*sum(v for u,v in offsets)/len(offsets)
-                d=max(9,min(46,round(1.75*scale)))
+                span=min(len({u for u,v in offsets}),len({v for u,v in offsets}))
+                d=max(8,min(56,round((span-.3)*scale)))
             fixed[n,sid]=(cx,cy,d)
-        anchors+=tuple(fixed.values())
+        for node,sid in bodies.items():
+            x,y=xy(node)
+            r=scale*.5
+            item=self.create_rectangle(x-r,y-r,x+r,y+r,outline='#8a7962',fill='#433b32',tags='site_cell')
+            self.mapping[item]=(sid,caption(sid)+' · Занятая клетка')
+        for node in bodies:approaches.pop(node,None)
+        anchors+=tuple(fixed.values())+tuple((*xy(n),scale) for n in approaches)
         targets=tuple((*xy(n),size+2 if category(sid) in FRAMES else max(12,size-3)) for n,sid,_,_ in movable)
         placements=iter(layout(anchors,targets,scale))
         for n,sid,count,removed in objects:
@@ -323,10 +339,16 @@ class Map(tk.Canvas):
             if level is not None:
                 status='Размер '+str(level) if level else 'Проверено · размер не определён'
                 self.mapping[item]=(sid,self.mapping[item][1]+' · '+status)
-                bx,by=px+d*.38,py-d*.38
+                bx,by=px+(-1 if n not in mirrored else 1)*d*.38,py-d*.38
                 for badge_id in (self.create_oval(bx-8,by-8,bx+8,by+8,fill=BASE,outline=GOLD),
                                  self.create_text(bx,by,text=str(level or '✓'),fill=GOLD,font=('Segoe UI',9,'bold'))):
                     self.mapping[badge_id]=self.mapping[item]
+        for node,sites in approaches.items():
+            x,y=xy(node)
+            r=max(2,scale*.37)
+            item=self.create_rectangle(x-r,y-r,x+r,y+r,outline=MINT,fill='#1d4746',tags='bank_entry')
+            self.tag_raise(item,'fog')
+            self.mapping[item]=(sites[0],'Подход · '+' / '.join(map(caption,sites)))
         for node,guard in guards.items():
             x,y=xy(node)
             zone=[]
@@ -356,6 +378,7 @@ class Map(tk.Canvas):
             sid=view.stats[k]['hero']['sid']
             active=k==view.key
             size=badge+(6 if active else 0)
+            if node in approaches:size=min(size,max(15,scale-2))
             if k in slots:
                 x,y,title=slots[k]
                 size=min(size,max(16,round(scale*1.5)))
@@ -364,6 +387,10 @@ class Map(tk.Canvas):
             if portrait:item=self.create_image(x,y,image=portrait)
             else:item=self.create_oval(x-10,y-10,x+10,y+10,fill=BASE,outline=color)
             name=labels().get(sid,sid)
+            if node in approaches:
+                name+=' · У входа · '+' / '.join(map(caption,approaches[node]))
+                r=size/2+1
+                self.create_oval(x-r,y-r,x+r,y+r,outline=MINT,width=2,tags='bank_hero')
             if k in slots:
                 name+=' · '+title+' (оценка)'
                 self.addtag_withtag('city_slot',item)
