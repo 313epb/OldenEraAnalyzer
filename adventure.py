@@ -152,6 +152,13 @@ def snapshot(d):
                 active=str(active),battle=bool(read(side+300,1)[0])),mask
 
 def capture(resume=None):
+    import game_process
+    lease=game_process.claim_recorder(pid,'adventure')
+    if lease is None:raise SystemExit(25)
+    try:record_session(resume)
+    finally:game_process.kernel.CloseHandle(lease)
+
+def record_session(resume=None):
     ROOT.mkdir(parents=True,exist_ok=True)
     monitor=Monitor()
     monitor.read()
@@ -175,6 +182,23 @@ def capture(resume=None):
     next_check=0
     fast_until=0
     mode='x'
+    restored=None
+    if owner is not None:
+        from scout_journal import match_path,recover_turn
+        candidate=match_path(ROOT,s)
+        if candidate:
+            try:
+                state,mask=snapshot(d)
+                visible={i for i,v in enumerate(mask) if v}
+                restored=recover_turn(candidate,s,state,visible)
+            except (OSError,ValueError,KeyError,IndexError,TypeError,struct.error):
+                raise SystemExit(26)
+            if not restored:raise SystemExit(26)
+            path=candidate
+            mode='a'
+            saved,seen,guards=restored
+            latest[1]=saved['banks']
+            last=saved,mask if visible==seen else None
     if owner is None and resume and Path(resume).name==resume and resume.endswith('.jsonl'):
         candidate=ROOT/resume
         try:
@@ -188,6 +212,8 @@ def capture(resume=None):
     require_play(d)
     with path.open(mode,encoding='utf8',newline='\n') as out:
         journal=Journal(out)
+        tracking=False
+        if restored:journal.restore_guards(guards)
         while True:
             if time.monotonic()>=next_check:
                 monitor.read()
@@ -221,17 +247,23 @@ def capture(resume=None):
                 if not last and mode!='a':
                     extra=dict(zone=zone(d,now) if owner is None else sorted(now),
                                title=s.recording_title(),seed=seed,**s.player)
-                    if owner is not None:extra.update(multiplayer=True,owner=owner)
+                    if owner is not None:extra.update(multiplayer=True,owner=owner,match_start=s.ready_at)
                 stamp=time.time()
                 row=dict(**state,**extra,new=sorted(now-seen),time=stamp)
                 event=encode(row,last[0] if last else None)
                 require_play(d)
                 journal.write(event)
                 latest[0]=(now,stamp)
-                if not last:
-                    threading.Thread(target=track,args=(d,path,state,latest,stop,journal),daemon=True).start()
                 last=state,mask
                 seen=now
+            if not tracking:
+                if latest[0] is None:latest[0]=(seen,time.time())
+                threading.Thread(target=track,args=(d,path,state,latest,stop,journal),daemon=True).start()
+                tracking=True
+                if owner is not None:
+                    import os
+                    marker=ROOT.parent/'active-adventure.txt'
+                    marker.write_text(f'{os.getpid()} {path.name}',encoding='utf8')
             time.sleep(.08 if state['battle'] else .008 if time.monotonic()<fast_until else .024)
 
 if __name__=='__main__':

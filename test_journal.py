@@ -234,3 +234,28 @@ class LoggerTests(unittest.TestCase):
                 with patch.dict(values,{field:1}):
                     self.assertFalse(allowed(100))
                     with self.assertRaises(SystemExit):require_play(100)
+
+class OverlayTests(unittest.TestCase):
+    def test_partial_draw_preserves_order_and_removes_stale_items(self):
+        import tkinter as tk
+        from scout_map import Overlay
+        root=tk.Tk()
+        self.addCleanup(root.destroy)
+        root.withdraw()
+        c=tk.Canvas(root)
+        fog=c.create_rectangle(0,0,20,20,tags='fog')
+        compass=c.create_text(1,1,text='N')
+        first=Overlay(c,{})
+        road=first.item('line',0,0,12,12)
+        first.item('line',0,0,12,12)
+        hero=first.item('oval',4,4,8,8,fill='red')
+        guard=first.item('rectangle',2,2,6,6,tags='guard')
+        entry=first.item('rectangle',3,3,7,7,tags='bank_entry')
+        second=Overlay(c,first.finish())
+        self.assertEqual(second.item('oval',4,4,8,8,fill='red'),hero)
+        route=second.item('line',1,1,6,6)
+        self.assertEqual(second.item('line',0,0,12,12),road)
+        self.assertEqual(second.item('rectangle',3,3,7,7,tags='bank_entry'),entry)
+        second.finish()
+        self.assertEqual(c.find_all(),(fog,entry,compass,hero,route,road))
+        self.assertFalse(c.find_withtag('guard'))

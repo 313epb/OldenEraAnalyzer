@@ -149,6 +149,11 @@ def track(d,path,state,latest,stop,journal):
         from fairplay import player_index
         side=player_index(q(d+32))
         atlas=Atlas(d,state['w'],state['h'],path.parent)
+        atlas.bank_sizes=latest[1]
+        previous_map=path.with_suffix('.map.json')
+        saved_objects=[]
+        if previous_map.exists():
+            saved_objects=json.loads(previous_map.read_bytes()).get('objects',[])
         guards=GuardLog()
         prev=None
         while not stop.is_set():
@@ -160,6 +165,13 @@ def track(d,path,state,latest,stop,journal):
                     journal.update_guards(guards.active,stamp)
                 if atlas.update(seen,stamp) or prev is None:
                     require_play(d)
+                    if saved_objects:
+                        present={(obj[0],obj[1]) for obj in atlas.features.values()}
+                        for i,obj in enumerate(saved_objects):
+                            if obj[0] in seen and (obj[0],obj[1]) not in present:
+                                if obj[3] is None:obj[3]=stamp
+                                atlas.features[('saved',i)]=obj
+                        saved_objects=[]
                     atlas.save(path)
                 prev=stamp
             atlas.inspect_banks(side)
