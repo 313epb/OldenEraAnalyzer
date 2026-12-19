@@ -159,6 +159,8 @@ class LoggerTests(unittest.TestCase):
         from terrain import site_shape,footprint,structures
         try:site_shape('the_gorge')
         except FileNotFoundError:self.skipTest('Requires installed game data')
+        self.assertEqual(site_shape('resource_gold')[0],((0,0),))
+        self.assertEqual(len(site_shape('resource_gold')[1]),8)
         w=176
         obj=[(27432,'the_gorge',None,None)]
         body=structures(obj,w,w)
@@ -168,6 +170,14 @@ class LoggerTests(unittest.TestCase):
         self.assertFalse(body & entries)
         self.assertEqual(len(site_shape('dragon_utopia')[0]),9)
         self.assertIn((-1,-1),site_shape('the_gorge',True)[1])
+
+    def test_cliffs_respect_fog_and_ramps(self):
+        from terrain import cliff_edges,is_rock
+        self.assertTrue(is_rock('mountain_lava_1'))
+        self.assertFalse(is_rock('bridge_stone'))
+        heights={1:1,2:1,5:1}
+        self.assertEqual(set(cliff_edges({0,1,2,3},3,heights,set())),{(0,1,False)})
+        self.assertEqual(set(cliff_edges({0,1},3,heights,{0})),{(0,1,True)})
 
     def test_blocked_modes(self):
         from fairplay import allowed,require_play

@@ -4,7 +4,7 @@ from functools import lru_cache
 from replay import labels
 from artifact_effects import artifact_effect
 from banks import mark as bank_mark
-from terrain import masks,site_shape,footprint
+from terrain import masks,site_shape,footprint,cliff_edges
 
 GOLD='#ffd178'
 MINT='#78e4c8'
@@ -233,6 +233,25 @@ class Map(tk.Canvas):
             for off in (1,w,w-1,w+1):
                 if n+off in roads and abs((n+off)%w-n%w)<2:
                     self.create_line(x,y,*xy(n+off),fill='#8d7962',width=max(2,scale*.32),capstyle='round')
+        if view.show_blocks:
+            for n in blocked & getattr(view,'rocks',set()):
+                x,y=xy(n)
+                r=scale*.48
+                item=self.create_polygon(x-r,y+r*.7,x-r*.3,y-r,x+r*.1,y-r*.22,x+r*.45,y-r*.55,x+r,y+r*.7,
+                                         fill='#81756c',outline='#e3caa2',tags='rock')
+                self.mapping[item]=('', 'Скала · клетка занята')
+            if getattr(view,'heights',None):
+                for a,b,ramp in cliff_edges(view.seen,w,view.heights,view.ramps):
+                    ax,ay=xy(a)
+                    bx,by=xy(b)
+                    x,y=(ax+bx)/2,(ay+by)/2
+                    dx,dy=(by-ay)/2,(bx-ax)/2
+                    if ramp:
+                        line=self.create_line(ax,ay,bx,by,fill=MINT,width=max(2,scale*.20),dash=(3,2),tags='slope')
+                        self.mapping[line]=('', 'Спуск / подъём')
+                    else:
+                        line=self.create_line(x-dx,y-dy,x+dx,y+dy,fill='#edac68',width=max(2,scale*.19),tags='cliff')
+                        self.mapping[line]=('', 'Обрыв · перепад высоты')
         for k,st in sorted(view.stats.items(),key=lambda i:i[0]==view.key):
             path=view.segment if k==view.key and view.segment else st['route']
             active=k==view.key
@@ -278,7 +297,10 @@ class Map(tk.Canvas):
             if (not shape and kind not in ('Город','Банк')) or (removed is not None and removed<=view.until):
                 movable.append(obj)
                 continue
-            if shape:
+            if shape and len(shape[0])==1:
+                fixed[n,sid]=(*xy(n),max(9,min(32,scale)))
+                continue
+            if shape and kind!='Город':
                 for tile in footprint(n,w,view.records[0]['h'],shape[0]) & view.seen:
                     bodies[tile]=sid
                 for tile in footprint(n,w,view.records[0]['h'],shape[1]) & view.seen:
@@ -305,7 +327,7 @@ class Map(tk.Canvas):
             r=scale*.5
             item=self.create_rectangle(x-r,y-r,x+r,y+r,outline='#8a7962',fill='#433b32',tags='site_cell')
             self.mapping[item]=(sid,caption(sid)+' · Занятая клетка')
-        for node in bodies:approaches.pop(node,None)
+        for node in set(bodies)|set(guards)|view.blocked:approaches.pop(node,None)
         anchors+=tuple(fixed.values())+tuple((*xy(n),scale) for n in approaches)
         targets=tuple((*xy(n),size+2 if category(sid) in FRAMES else max(12,size-3)) for n,sid,_,_ in movable)
         placements=iter(layout(anchors,targets,scale))

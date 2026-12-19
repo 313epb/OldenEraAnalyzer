@@ -442,6 +442,10 @@ class Scouting:
                 g.setdefault('ranges',bands.get(str(g['start'])+'@'+str(g['node']),{}))
         self.roads=set(atlas.get('roads',[]))
         self.terrain=set(atlas.get('blocked',[]))
+        self.oriented=atlas.get('oriented',False)
+        self.rocks=set(atlas.get('rocks',[]))
+        self.heights={int(n):h for n,h in atlas.get('heights',{}).items()}
+        self.ramps=set(atlas.get('ramps',[]))
         self.partial_terrain='blocked' not in atlas
         self.partial=atlas.get('partial',False)
         self.numbers=next(days for p,_,_,days in self.catalog if p==path)
@@ -546,6 +550,8 @@ class Scouting:
         for node,sid,_,_ in standing:
             if not sid.endswith('_city'):continue
             gate=city_gate(node,self.records[0]['w'],self.roads,visited)
+            if gate is None and self.oriented:
+                gate=node-2*self.records[0]['w']+(2 if node in self.mirrored else 0)
             if gate is not None:
                 self.city_slots[node]=(gate,*city_slots(self.records,end,gate))
                 buildings.add(node-2*self.records[0]['w']+(2 if gate==node-2*self.records[0]['w'] else 0))
