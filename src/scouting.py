@@ -356,6 +356,12 @@ class Scouting:
         self.detail.pack(fill='both',expand=True)
         self.detail.tag_configure('head',foreground=TEAL,font=('Segoe UI',10,'bold'),spacing1=5,spacing3=3)
         self.detail.tag_configure('note',foreground=DIM,font=('Segoe UI',9))
+        self.find_links={}
+        self.last_find=None
+        self.detail.tag_configure('locate',foreground='#9bdcfa')
+        self.detail.tag_bind('locate','<Enter>',lambda e:self.detail.config(cursor='hand2'))
+        self.detail.tag_bind('locate','<Leave>',lambda e:self.detail.config(cursor=''))
+        self.detail.tag_bind('locate','<Button-1>',self.locate_find)
         middle=tk.Frame(parent,bg=PANEL)
         middle.pack(fill='both',expand=True,padx=10,pady=(0,12))
         bar=tk.Frame(middle,bg=PANEL)
@@ -735,22 +741,42 @@ class Scouting:
         self.key=k
         self.show_detail()
 
+    def locate_find(self,event):
+        for tag in self.detail.tag_names(f'@{event.x},{event.y}'):
+            targets=self.find_links.get(tag)
+            if not targets:continue
+            key=self.path,self.day,self.stage,self.overview,targets
+            index=(self.last_find[1]+1)%len(targets) if self.last_find and self.last_find[0]==key else 0
+            self.last_find=key,index
+            self.cancel_wheel()
+            self.stop()
+            self.canvas.center_object(*targets[index],index,len(targets))
+            return 'break'
+
     def show_detail(self):
         t=self.detail
-        t.config(state='normal')
+        if self.find_links:t.tag_delete(*self.find_links)
+        self.find_links.clear()
+        t.config(state='normal',cursor='')
+        def link(start,targets):
+            tag=f'find_{len(self.find_links)}'
+            self.find_links[tag]=tuple(dict.fromkeys(targets))
+            for name in ('locate',tag):t.tag_add(name,start,'end-1c')
         t.delete('1.0','end')
         def block(title,text):
             if not text or text=='—':return
             t.insert('end',title+'\n','head')
             t.insert('end',text+'\n\n')
-        def chips(title,values):
+        def chips(title,values,locations=None):
             if not values:return
             t.insert('end',title+'\n','head')
             for name,amount in values.items():
+                start=t.index('end-1c')
                 icon=self.icons.get('resource_'+name,23)
                 if icon:t.image_create('end',image=icon,align='center')
                 else:t.insert('end',RES.get(name,name))
                 t.insert('end',f' {amount:,}    '.replace(',',' '))
+                if locations:link(start,locations['resource_'+name])
             t.insert('end','\n\n')
         if self.key:
             st=self.stats[self.key]
@@ -790,22 +816,33 @@ class Scouting:
             checked=[]
             for n,sid,_,_ in self.visible:
                 level=self.bank_sizes.get(mark(n,sid))
-                if level is not None:checked.append(caption(sid)+' · '+(f'размер {level}' if level else 'проверено'))
-            if checked:block('Проверенные банки','\n'.join(checked))
+                if level is not None:checked.append((n,sid,level))
+            if checked:
+                t.insert('end','Проверенные банки\n','head')
+                for n,sid,level in checked:
+                    start=t.index('end-1c')
+                    t.insert('end',caption(sid)+' · '+(f'размер {level}' if level else 'проверено'))
+                    link(start,[(n,sid)])
+                    t.insert('end','\n')
+                t.insert('end','\n')
             finds=self.discovered if self.overview or self.stage else self.visible
             resources=Counter()
             sites=Counter()
+            locations=defaultdict(list)
             for n,sid,count,_ in finds:
+                locations[sid].append((n,sid))
                 if sid.startswith('resource_') and count:resources[sid[9:]]+=count
                 else:sites[sid]+=1
             t.insert('end',('Открыто на карте' if self.overview or self.stage else 'Видно на старте')+'\n','head')
             for sid,amount in sorted(sites.most_common(),key=lambda entry:category(entry[0]) not in FRAMES):
+                start=t.index('end-1c')
                 icon=self.icons.get(sid,24,'tile')
                 if icon:t.image_create('end',image=icon,align='center',pady=2)
                 t.insert('end','  '+caption(sid)+(f'  ×{amount}' if amount>1 else '')+'\n')
+                link(start,locations[sid])
                 if category(sid)=='Артефакт':
                     t.insert('end',artifact_effect(sid)+'\n\n','note')
-            chips('Ресурсы на карте',resources)
+            chips('Ресурсы на карте',resources,locations)
             if not finds:t.insert('end','Новых объектов нет\n')
             if self.partial:t.insert('end','Карта восстановлена частично. Ранее собранные объекты могут отсутствовать.\n\n','note')
         if self.key:
