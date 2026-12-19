@@ -1,0 +1,81 @@
+from battle_stats import details,hero_state,text
+from moves import board,options
+from damage import predict,write_table
+"""Read tactical placement and live hexes for the current Olden Era build."""
+import json,struct,datetime,time
+from oe_log import q,read,name
+def kind(p):return name(q(p))
+def uint(p):return q(p)&0xffffffff
+def array(a):
+ n=q(a+24)
+ if not 0<n<=512:return []
+ return struct.unpack('<%dQ'%n,read(a+32,8*n))
+def items(p):return array(q(p+16))[:uint(p+24)]
+def battle(view):
+ last=q(q(view+112)+64)
+ side=q(last+24)
+ b=q(side+16)
+ return b if valid_battle(b) else 0
+def valid_battle(b):
+ if not b:return False
+ sides=array(q(q(b+184)+56))
+ return len(sides)>=2 and any(kind(t)=='Unit' and q(t+56) in sides for t in items(q(q(b+96)+24)))
+def cell(h):
+ if kind(h)!='Hex':return None
+ return list(struct.unpack('<ii',read(h+20,8)))
+def snapshot(b):
+ w,h=struct.unpack('<ii',read(q(b+120)+16,8))
+ if not (0<w<=100 and 0<h<=100):raise ValueError()
+ sides=array(q(q(b+184)+56))
+ start={}
+ for s in array(q(q(b+240)+24)):
+  for e in items(q(q(s+40)+32)):
+   if kind(q(e+16))=='Unit':start[q(e+16)]=cell(q(e+24))
+ units=[]
+ for t in items(q(q(b+96)+24)):
+  if kind(t)!='Unit':continue
+  sid=q(t+32)
+  if kind(sid)!='String':continue
+  code=read(sid+20,2*min(128,uint(sid+16))).decode('utf-16le')
+  tr=q(t+144)
+  data=q(t+168)
+  hp=uint(data+64)
+  full=uint(data+52)
+  units.append(dict(**details(t),basic_attack=text(q(q(q(q(t+64)+40)+72)+48)),uid=uint(t+52),side=sides.index(q(t+56)) if q(t+56) in sides else None,
+                    unit=code,full_stacks=full,temp_full_stacks=uint(data+68),top_hp=hp,transfer_count=uint(tr+24) if kind(tr)=='TransferUnit' else None,
+                    placement=start.get(t),cell=cell(q(q(t+24)+16))))
+ queue=q(b+192)
+ def ids(off):return [uint(t+52) for t in items(q(queue+off)) if kind(t)=='Unit']
+ active=q(q(b+184)+72)
+ return dict(heroes=[hero_state(s) for s in sides],size=[w,h],units=units,active=uint(active+52) if kind(active)=='Unit' else None,
+             queue=ids(40),secondary_queue=ids(48))
+class Tracker:
+ def __init__(self,folder):
+  self.path=folder/'positions.jsonl'
+  self.b=0
+  self.prev=None
+  self.graph=None
+  self.effects=[]
+  self.shackled=set()
+ def tick(self,view,seq=0):
+  try:
+   if not self.b:self.b=battle(view)
+   if not valid_battle(self.b):self.b=0;return
+   if not (self.path.parent/'field.json').exists():
+    tiles=array(q(q(self.b+120)+24))
+    if tiles:
+     field={key:[cell(x) for x in tiles if read(x+offset,1)==bytes([1])] for key,offset in [('blockedByMap',56),('blockedFromAll',57)]}
+     (self.path.parent/'field.json').write_text(json.dumps(field))
+   frame=snapshot(self.b)
+   from shackles import update
+   update(frame,self.effects,self.shackled)
+   self.effects.clear()
+   if self.graph is None:self.graph=board(self.b)
+   frame["options"]=options(frame,self.graph)
+   frame['predictions']=predict(frame,frame['options'])
+   if frame!=self.prev:
+    with self.path.open('a',encoding='utf8') as f:
+     f.write(json.dumps(dict(after_event=seq,time=datetime.datetime.now().isoformat(timespec='milliseconds'),**frame))+'\n')
+    write_table(self.path.parent/"current_turn.txt",frame)
+    self.prev=frame
+  except (ValueError,struct.error):return

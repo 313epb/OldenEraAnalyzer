@@ -1,0 +1,356 @@
+"""Adventure map and route overlays. Only draw cells revealed at this step."""
+import tkinter as tk
+from functools import lru_cache
+from replay import labels
+from artifact_effects import artifact_effect
+from terrain import masks
+
+GOLD='#ffd178'
+MINT='#78e4c8'
+SKY='#8dc3ff'
+LILAC='#cca6fe'
+INK='#eff6fa'
+BASE='#101c28'
+
+def bounds(cells,w):
+    xs=[n%w for n in cells]
+    zs=[n//w for n in cells]
+    return min(xs)-2,max(xs)+2,min(zs)-2,max(zs)+2
+
+def project(node,w,frame,scale,ox,oy):
+    # Game Z increases northward. Tk canvas rows increase southward.
+    x0,_,_,z1=frame
+    return ox+(node%w-x0+.5)*scale,oy+(z1-node//w+.5)*scale
+
+FRAMES={
+    'Банк':('#ff895c','jousting_range'),
+    'Трофеи':('#58ceff','black_tower'),
+    'Нычка':('#78e887','barracks_demon_2'),
+    'Пандора':('#d395ff','pandora_box'),
+    'Артефакт':('#ffda53','shoddy_shield_artifact'),
+    'Привал':('#ff91bc','stables'),
+}
+
+@lru_cache(maxsize=2)
+def guarded_banks(reward='unit'):
+    from game_assets import z
+    return {path.rsplit('/',1)[1][:-5] for path in z.namelist()
+            if path.startswith(f'DB/objects_logic/event_banks/guarded_{reward}_banks/')
+            and path.endswith('.json')}
+
+@lru_cache(maxsize=4096)
+def category(sid):
+    if sid in ('mana_well','tavern','stables','watchtower'):return 'Привал'
+    if sid.startswith('barracks_'):return 'Нычка'
+    if sid=='pandora_box':return 'Пандора'
+    if sid.endswith('_artifact'):return 'Артефакт'
+    if sid.removeprefix('custom_') in guarded_banks():return 'Банк'
+    if sid.removeprefix('custom_') in guarded_banks('res'):return 'Трофеи'
+    if sid.startswith('resource_'):return 'Куча ресурсов'
+    if sid.startswith('mine_'):return 'Шахта'
+    if sid.endswith('_city'):return 'Город'
+    if sid in ('chest','camp_fire'):return 'Награда'
+    return 'Объект'
+
+def caption(sid):
+    return labels().get(sid+'_name',labels().get(sid,'Город' if sid.endswith('_city') else sid.replace('_',' ')))
+
+@lru_cache(maxsize=24)
+def layout(anchors,targets,scale):
+    # Index centres by the largest diameter. Only adjacent bins can overlap.
+    span=max((d for _,_,d in anchors+targets),default=16)
+    bins={}
+    def reserve(x,y,d):
+        bins.setdefault((x//span,y//span),[]).append((x,y,d))
+    def place(x,y,size):
+        for d in (size,max(12,size-4),12):
+            for dx,dy in ((0,0),(0,-.52),(.52,0),(-.52,0),(0,.52),(.5,.5),(-.5,-.5),(.5,-.5),(-.5,.5)):
+                px,py=x+round(dx*d),y+round(dy*d)
+                a,b=px//span,py//span
+                if not any(abs(px-u)*2<d+t and abs(py-v)*2<d+t
+                           for i in (a,a-1,a+1) for j in (b,b-1,b+1)
+                           for u,v,t in bins.get((i,j),())):
+                    return px,py,d
+        return x,y,max(8,min(12,scale))
+    for anchor in anchors:reserve(*anchor)
+    result=[]
+    for target in targets:
+        point=place(*target)
+        reserve(*point)
+        result.append(point)
+    return tuple(result)
+
+class Map(tk.Canvas):
+    def __init__(self,parent):
+        super().__init__(parent,bg=BASE,highlightthickness=0,width=200,height=200)
+        self.mapping={}
+        self.guard_zones={}
+        self.tip=None
+        self.bind('<Motion>',self.hover)
+        self.bind('<Leave>',lambda e:self.clear_hover())
+        self.bind('<ButtonPress-1>',lambda e:self.scan_mark(e.x,e.y))
+        self.bind('<B1-Motion>',lambda e:self.scan_dragto(e.x,e.y,gain=1))
+        self.backgrounds={}
+        self.pixels=0
+
+    def clear_hover(self):
+        self.delete('tip')
+        self.delete('control_zone')
+
+    def hover(self,e):
+        self.clear_hover()
+        x,y=self.canvasx(e.x),self.canvasy(e.y)
+        ids=[i for i in reversed(self.find_overlapping(x-1,y-1,x+1,y+1)) if i in self.mapping]
+        hits=[self.mapping[i] for i in ids]
+        if ids and ids[0] in self.guard_zones:
+            zone,guard=self.guard_zones[ids[0]]
+            for rect in zone:
+                shade=self.create_rectangle(*rect,fill='#fc795f',stipple='gray25',
+                                            outline='#f99880',tags='control_zone')
+                self.tag_lower(shade,'guard')
+            self.guard_tip(x,y,guard)
+            return
+        if not hits and hasattr(self,'barrier_view'):
+            ox,oy,scale,x0,z1,w,blocked=self.barrier_view
+            col=x0+int((x-ox)//scale)
+            row=z1-int((y-oy)//scale)
+            if 0<=col<w and row*w+col in blocked:
+                hits.append(('', 'Преграда · клетка занята'))
+        if not hits:return
+        sid,title=hits[0]
+        effect=artifact_effect(sid)
+        if effect:title+='\n'+effect
+        self.pointer=self.icons.get(sid,48,'tooltip')
+        if self.pointer:self.create_image(x+39,y+40,image=self.pointer,tags='tip')
+        self.create_text(x+(68 if self.pointer else 18),y+40,anchor='w',text=title,
+                         width=245,font=('Segoe UI',10,'bold'),fill=INK,tags='tip')
+        l,u,r,b=self.bbox('tip')
+        box=self.create_rectangle(l-8,u-5,r+8,b+5,fill='#08121c',outline='#537089',tags='tip')
+        self.tag_lower(box)
+        self.tag_raise('tip')
+        self.move('tip',min(0,self.canvasx(self.winfo_width())-r-12),min(0,self.canvasy(self.winfo_height())-b-10))
+
+    def guard_tip(self,x,y,guard):
+        units=guard['units']
+        if not units:return
+        bands=guard.get('ranges') or {}
+        left,top=self.canvasx(0),self.canvasy(0)
+        right=left+self.winfo_width()
+        bottom=top+self.winfo_height()
+        cols=min(len(units),4,max(1,(self.winfo_width()-20)//70))
+        rows=(len(units)+cols-1)//cols
+        w,h=cols*70+16,rows*76+16
+        x0=x+24 if x+24+w<right else x-w-24
+        x0=max(left+3,min(right-w-3,x0))
+        y0=max(top+3,min(bottom-h-3,y-h/2))
+        def frame(l,t,r,b,cut,fill,outline):
+            self.create_polygon(l+cut,t,r-cut,t,r,t+cut,r,b-cut,r-cut,b,l+cut,b,l,b-cut,l,t+cut,
+                                fill=fill,outline=outline,tags='tip')
+        frame(x0,y0,x0+w,y0+h,9,'#171b2c','#a68d5b')
+        frame(x0+4,y0+4,x0+w-4,y0+h-4,7,'','#504a40')
+        for index,sid in enumerate(units):
+            row,col=divmod(index,cols)
+            row_size=min(cols,len(units)-row*cols)
+            cx=x0+w/2+(col-(row_size-1)/2)*70
+            ty=y0+11+row*76
+            frame(cx-31,ty,cx+31,ty+70,6,'#0e1220','#b79a5c')
+            icon=self.icons.get(sid,52)
+            if icon:self.create_image(cx,ty+26,image=icon,tags='tip')
+            else:self.create_text(cx,ty+25,text=labels().get(sid+'_name',sid),width=58,
+                                  justify='center',fill=INK,font=('Segoe UI',8),tags='tip')
+            self.create_text(cx,ty+59,text=bands.get(sid,'—'),fill='#fff5db',
+                             font=('Segoe UI',11,'bold'),tags='tip')
+
+    def paint(self,view):
+        self.delete('all')
+        self.mapping={}
+        self.guard_zones={}
+        self.icons=view.icons
+        width,height=self.winfo_width(),self.winfo_height()
+        if not view.records or not view.seen or min(width,height)<60:return
+        w=view.records[0]['w']
+        frame=view.zone_frame if view.full else view.day_frame
+        x0,x1,y0,y1=frame
+        cols,rows=x1-x0+1,y1-y0+1
+        scale=max(2,min((width-12)//cols,(height-12)//rows,25))*view.zoom
+        ox=(width-cols*scale)//2
+        oy=(height-rows*scale)//2
+        camera=(view.path,view.day,view.full,frame,width,height,scale)
+        if camera!=getattr(self,'camera',None):
+            previous=getattr(self,'camera',None)
+            cx=cy=.5
+            if previous and camera[:4]==previous[:4]:
+                cx=sum(self.xview())/2
+                cy=sum(self.yview())/2
+            self.camera=camera
+            sw=max(width,cols*scale)
+            sh=max(height,rows*scale)
+            self.configure(scrollregion=(min(0,ox),min(0,oy),min(0,ox)+sw,min(0,oy)+sh))
+            self.xview_moveto(max(0,cx-width/(2*sw)))
+            self.yview_moveto(max(0,cy-height/(2*sh)))
+        def xy(n):return project(n,w,frame,scale,ox,oy)
+        blocked=view.blocked if view.show_blocks else set()
+        self.barrier_view=ox,oy,scale,x0,y1,w,blocked
+        key=(view.path,w,frame,scale,frozenset(view.zone),frozenset(view.seen),
+             frozenset(view.new_cells),frozenset(blocked))
+        self.image=self.backgrounds.pop(key,None)
+        if self.image is None:
+            colors=[bytes.fromhex(c) for c in ('101c28','182a39','243d4e','284354','315c63','34646b')]
+            def cell(x,y):
+                if not 0<=x<w:return colors[0]
+                n=y*w+x
+                if n not in view.zone:return colors[0]
+                if n not in view.seen:return colors[1]
+                return colors[(4 if n in view.new_cells else 2)+int((n*17%19)<4)]
+            data=f'P6\n{cols} {rows}\n255\n'.encode()+b''.join(cell(x,z) for z in range(y1,y0-1,-1) for x in range(x0,x1+1))
+            self.image=tk.PhotoImage(master=self,data=data,format='PPM').zoom(scale)
+            if blocked:
+                from relief import stamp
+                stamp(self,self.image,blocked,w,x0,y1,scale)
+            # Limit retained Tk bitmaps to about 16 MiB at four bytes per pixel.
+            self.pixels+=cols*rows*scale*scale
+            while self.backgrounds and (self.pixels>4_194_304 or len(self.backgrounds)>=12):
+                old=self.backgrounds.pop(next(iter(self.backgrounds)))
+                self.pixels-=old.width()*old.height()
+        self.backgrounds[key]=self.image
+        self.create_image(ox,oy,image=self.image,anchor='nw',tags='fog')
+        sx,sy=self.canvasx(23),self.canvasy(23)
+        self.create_oval(sx-17,sy-17,sx+17,sy+17,fill=BASE,outline='#557387')
+        self.create_polygon(sx,sy-14,sx-6,sy-2,sx,sy-5,sx+6,sy-2,fill=GOLD)
+        self.create_text(sx,sy+6,text='С',fill=INK,font=('Segoe UI',9,'bold'))
+        roads=view.roads & view.seen
+        for n in roads:
+            x,y=xy(n)
+            for off in (1,w,w-1,w+1):
+                if n+off in roads and abs((n+off)%w-n%w)<2:
+                    self.create_line(x,y,*xy(n+off),fill='#8d7962',width=max(2,scale*.32),capstyle='round')
+        for k,st in sorted(view.stats.items(),key=lambda i:i[0]==view.key):
+            path=view.segment if k==view.key and view.segment else st['route']
+            active=k==view.key
+            if active or view.overview:
+                for a,b in zip(path,path[1:]):
+                    if a not in view.seen or b not in view.seen:continue
+                    gap=max(abs(a%w-b%w),abs(a//w-b//w))>1
+                    if active:self.create_line(*xy(a),*xy(b),fill='#142332',width=6,dash=(4,4) if gap else ())
+                    self.create_line(*xy(a),*xy(b),fill=GOLD if active else '#94b0bf',width=3 if active else 1,dash=(4,4) if gap else ())
+                if path[0] in view.seen and len(path)>1:
+                    x,y=xy(path[0])
+                    self.create_oval(x-4,y-4,x+4,y+4,fill=BASE,outline=GOLD if active else INK,width=2)
+        # Keep hero anchors fixed. Give neighbouring objects room without moving the route.
+        heroes=[(k,st['route'][-1]) for k,st in view.stats.items() if st['route'][-1] in view.seen]
+        badge=max(20,min(36,scale+13))
+        objects=sorted(view.visible,key=lambda o:(o[3] is not None and o[3]<=view.until,
+                         not o[1].endswith('_city'),category(o[1]) not in FRAMES))
+        size=max(16,min(34,scale+9))
+        slots={}
+        empty=[]
+        for town,(gate,visitor,resident) in view.city_slots.items():
+            gx,gy=xy(gate)
+            side=1 if gate==town-2*w else -1
+            inset=max(1.7*scale,16)
+            for key,px,py,title in ((visitor,gx,gy,'У ворот'),
+                                    (resident,gx+side*inset,gy-inset,'В городе')):
+                if key is None:empty.append((px,py,title))
+                else:slots[key]=(px,py,title)
+        anchors=tuple((*(slots[k][:2] if k in slots else xy(n)),badge) for k,n in heroes)
+        guards=view.guards if view.show_guards else {}
+        blade=max(6,min(13,scale*.77))
+        anchors+=tuple((*xy(n),blade*2) for n in guards)
+        # Place large sites on their actual ground area, before loose pickups.
+        fixed={}
+        movable=[]
+        for obj in objects:
+            n,sid,_,removed=obj
+            kind=category(sid)
+            if kind not in ('Город','Банк') or (removed is not None and removed<=view.until):
+                movable.append(obj)
+                continue
+            offsets=masks().get(sid.removeprefix('custom_'),(None,()))[1]
+            if not offsets:
+                movable.append(obj)
+                continue
+            x,y=xy(n)
+            if kind=='Город':
+                cx,cy=x+scale,y+scale
+                radius=1.5*scale
+                self.create_rectangle(cx-radius,cy-radius,cx+radius,cy+radius,
+                                      outline='#e5bb6e',width=max(1,min(3,scale//6)),tags='city')
+                d=max(10,min(88,round(2.45*scale)))
+            else:
+                cx=x+scale*sum(u for u,v in offsets)/len(offsets)
+                cy=y-scale*sum(v for u,v in offsets)/len(offsets)
+                d=max(9,min(46,round(1.75*scale)))
+            fixed[n,sid]=(cx,cy,d)
+        anchors+=tuple(fixed.values())
+        targets=tuple((*xy(n),size+2 if category(sid) in FRAMES else max(12,size-3)) for n,sid,_,_ in movable)
+        placements=iter(layout(anchors,targets,scale))
+        for n,sid,count,removed in objects:
+            kind=category(sid)
+            if (n,sid) in fixed:
+                px,py,d=fixed[n,sid]
+                x,y=px,py
+            else:
+                px,py,d=next(placements)
+                x,y=xy(n)
+            new=n in view.new_cells
+            gone=removed is not None and removed<=view.until
+            border=FRAMES[kind][0] if kind in FRAMES else '#54858a' if new else '#425769'
+            if gone:border='#384e60'
+            if kind=='Город':border=GOLD
+            if (px,py)!=(x,y):
+                self.create_line(x,y,px,py,fill='#a3bfca',width=1)
+                self.create_oval(x-1,y-1,x+1,y+1,fill=INK,outline='')
+            icon=self.icons.get(sid,d,'tile',border,gone)
+            if icon:item=self.create_image(px,py,image=icon)
+            else:
+                r=d/2
+                item=self.create_polygon(px,py-r,px+r,py,px,py+r,px-r,py,fill=SKY,outline=border)
+            if new and not gone and kind in FRAMES:
+                r=d*.36
+                self.create_oval(px+r-2,py-r-2,px+r+2,py-r+2,outline=BASE,fill=MINT)
+            prefix=kind+' · ' if kind in FRAMES else ''
+            self.mapping[item]=(sid,prefix+caption(sid)+(f' ×{count}' if count else '')+('  ·  исчезло' if gone else '  ·  открыто' if new else ''))
+        for node,guard in guards.items():
+            x,y=xy(node)
+            zone=[]
+            for dz in (-1,0,1):
+                for dx in (-1,0,1):
+                    other=node+dx+dz*w
+                    if not 0<=node%w+dx<w or other not in view.seen or other in view.blocked:continue
+                    cx,cy=xy(other)
+                    half=scale/2
+                    zone.append((cx-half,cy-half,cx+half,cy+half))
+            r=blade
+            parts=[self.create_oval(x-r,y-r,x+r,y+r,fill='#4c2330',outline='#ff937d',tags='guard')]
+            for sign in (-1,1):
+                parts.append(self.create_line(x-sign*r*.58,y+r*.58,x+sign*r*.56,y-r*.56,
+                                              width=max(2,r*.24),fill='#fff0da',tags='guard'))
+                parts.append(self.create_line(x-sign*r*.64,y+r*.04,x-sign*r*.04,y+r*.64,
+                                              width=max(1,r*.17),fill=GOLD,tags='guard'))
+            for part in parts:
+                self.guard_zones[part]=zone,guard
+                self.mapping[part]=('', 'Охрана')
+        for x,y,title in empty:
+            r=max(3,min(7,scale*.37))
+            mark=self.create_oval(x-r,y-r,x+r,y+r,fill=BASE,outline=GOLD,width=1,tags='city_slot')
+            self.mapping[mark]=('',title+' · нет отмеченного героя')
+        for k,node in sorted(heroes,key=lambda entry:entry[0]==view.key):
+            x,y=xy(node)
+            sid=view.stats[k]['hero']['sid']
+            active=k==view.key
+            size=badge+(6 if active else 0)
+            if k in slots:
+                x,y,title=slots[k]
+                size=min(size,max(16,round(scale*1.5)))
+            color=GOLD if active else INK
+            portrait=self.icons.get(sid,size,'portrait',color)
+            if portrait:item=self.create_image(x,y,image=portrait)
+            else:item=self.create_oval(x-10,y-10,x+10,y+10,fill=BASE,outline=color)
+            name=labels().get(sid,sid)
+            if k in slots:
+                name+=' · '+title+' (оценка)'
+                self.addtag_withtag('city_slot',item)
+            self.mapping[item]=(sid,name)
+            if portrait:x,y=x+size*.36,y+size*.36
+            self.create_oval(x-7,y-7,x+7,y+7,fill=color,outline=BASE)
+            self.create_text(x,y,text=str(view.keys.index(k)+1),fill=BASE,font=('Segoe UI',8,'bold'))

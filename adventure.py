@@ -1,0 +1,192 @@
+"""Read the local player's adventure state. Run in a separate capture process."""
+import json, struct, time, threading
+from landmarks import track
+from scout_journal import Journal,encode,resume_snapshot
+from pathlib import Path
+from oe_log import read,q,name,meta,regions,pid
+from campaigns import Monitor
+
+ROOT=Path(__file__).parent/'outputs'/'scouting'
+
+def integer(p):
+    return struct.unpack('<i',read(p,4))[0]
+
+def check(ok):
+    if not ok: raise ValueError('incomplete snapshot')
+
+def string(p):
+    n=integer(p+16)
+    check(0<=n<=256)
+    return read(p+20,2*n).decode('utf-16le')
+
+def items(p,kind='Q',limit=1024):
+    array,n=struct.unpack('<Qi',read(p+16,12))
+    check(0<=n<=limit)
+    fmt='<'+str(n)+kind
+    return struct.unpack(fmt,read(array+32,struct.calcsize(fmt)))
+
+def matches(pattern,blocks):
+    # Yield between batches even when the heap consists of many small regions.
+    budget=0
+    for base,size in blocks:
+        for i in range(0,size,1048576):
+            if budget>=4194304:
+                time.sleep(.006)
+                budget=0
+            count=min(1048576,size-i)
+            budget+=count
+            # Aligned signatures can straddle two chunks.
+            buf=read(base+i,min(count+len(pattern)-8,size-i))
+            pos=buf.find(pattern)
+            while pos>=0:
+                if pos%8==0: yield base+i+pos
+                pos=buf.find(pattern,pos+1)
+
+def valid(d):
+    return (name(q(d))=='Data' and name(q(q(d+32)))=='DataSides'
+            and name(q(q(d+40)))=='DataHeroes' and name(q(q(d+184)))=='StartInfo'
+            and integer(q(d+184)+16)==0)
+
+def game_seed(d):
+    settings=q(q(d+184)+88)
+    check(name(q(settings))=='GameStartInfo')
+    return str(integer(settings+16))
+
+def find(day,seed=None):
+    cache=ROOT.parent/'adventure-session.json'
+    def current(d):
+        return valid(d) and (not day or integer(d+152)==day) and (not seed or game_seed(d)==seed)
+    try:
+        hint=json.loads(cache.read_bytes())
+        if hint['pid']==pid and current(hint['address']):return hint['address']
+    except (OSError,ValueError,TypeError,KeyError,struct.error):pass
+    m=meta()
+    if not m:return
+    off,size=struct.unpack('<II',read(m+24,8))
+    data=read(m+off,size)
+    def ptr(key):return m+off+data.index(b'\0'+key+b'\0')+1
+    pattern=struct.pack('<QQ',ptr(b'Data'),ptr(b'Hex.Session.Data'))
+    blocks=[(a,s) for a,s,k,p in regions() if k==131072 and p==4]
+    for ref in matches(pattern,sorted(blocks,key=lambda x:abs(x[1]-268435456))):
+        cls=ref-16
+        if name(cls)!='Data':continue
+        for d in matches(struct.pack('<Q',cls),sorted(blocks,key=lambda x:(x[1]!=16777216,-x[0]))):
+            if current(d):
+                try:cache.write_text(json.dumps(dict(pid=pid,address=d)),encoding='utf8')
+                except OSError:pass
+                return d
+
+def zone(d,seen):
+    areas=[set(items(q(a+32),'i',1000000)) for a in items(q(q(d+56)+16))]
+    return sorted(max(areas,key=lambda a:len(a & seen),default=seen))
+
+def snapshot(d):
+    check(valid(d))
+    sides=q(d+32)
+    idx=integer(sides+16)
+    check(0<=idx<integer(q(sides+32)+24))
+    side=q(q(sides+32)+32+8*idx)
+    check(name(q(side))=='Side')
+    fog=q(side+64)
+    array,w,h=struct.unpack('<Qii',read(fog+16,16))
+    check(0<w*h<=1000000 and integer(array+24)==w*h)
+    mask=read(array+32,w*h)
+    check(len(mask)==w*h and mask.count(1)>0)
+    roster=items(q(q(d+40)+24))
+    heroes={}
+    hero_type=None
+    for i in items(q(q(side+112)+16),'i'):
+        check(0<=i<len(roster))
+        hero=roster[i]
+        # Read all fields of a hero together to avoid mixing two moves.
+        cls,owner,node,sid,mp,xp,party=struct.unpack('<Q12xii12xQ40xi4xi20xQ',read(hero,128))
+        if hero_type is None:
+            check(name(cls)=='Hero')
+            hero_type=cls
+        check(cls==hero_type and owner==idx)
+        if node<0:continue
+        check(node<w*h)
+        army={}
+        for unit in items(q(party+16)):
+            unit_sid,count=struct.unpack('<Qi',read(unit+16,12))
+            key=string(unit_sid)
+            army[key]=army.get(key,0)+count
+        heroes[str(i)]=dict(sid=string(sid),node=node,mp=mp,xp=xp,army=army)
+    resources=struct.unpack('<7Q',read(q(side+48)+16,56))
+    res={key:integer(p+24) for key,p in zip(
+        ('gold','wood','ore','gemstones','crystals','mercury','dust'),resources)}
+    return dict(day=integer(d+152),w=w,h=h,heroes=heroes,res=res,
+                active=str(integer(side+280)),battle=bool(read(side+300,1)[0])),mask
+
+def capture(resume=None):
+    ROOT.mkdir(parents=True,exist_ok=True)
+    monitor=Monitor()
+    monitor.read()
+    s=monitor.session
+    if not s or not s.local or not s.day or s.loading:return
+    seed=s.seed
+    generation=s.generation
+    d=find(s.day,seed)
+    if not d:return
+    path=ROOT/(time.strftime('%Y%m%d-%H%M%S')+f'-{time.time_ns()%1000000000:09}.jsonl')
+    latest=[None]
+    stop=threading.Event()
+    last=None
+    seen=set()
+    errors=0
+    next_check=0
+    fast_until=0
+    mode='x'
+    if resume and Path(resume).name==resume and resume.endswith('.jsonl'):
+        candidate=ROOT/resume
+        try:
+            state,mask=snapshot(d)
+            explored={i for i,v in enumerate(mask) if v}
+            if resume_snapshot(candidate,seed,state,explored):
+                path=candidate
+                mode='a'
+                seen=explored
+        except (OSError,ValueError,KeyError,IndexError,struct.error):pass
+    with path.open(mode,encoding='utf8',newline='\n') as out:
+        journal=Journal(out)
+        while True:
+            if time.monotonic()>=next_check:
+                monitor.read()
+                if monitor.session!=s or s.loading or not s.local or seed!=s.seed or s.generation!=generation:return
+                next_check=time.monotonic()+.35
+            try:
+                state,mask=snapshot(d)
+                if seed and game_seed(d)!=seed:return
+                # Day zero still contains map-generation placeholders.
+                if state['day']==0:
+                    time.sleep(.10)
+                    continue
+                if s.day and state['day']!=s.day:
+                    errors+=1
+                    if errors>=20:return
+                    time.sleep(.15)
+                    continue
+                errors=0
+            except (ValueError,struct.error,IndexError):
+                errors+=1
+                if errors>=20:return
+                time.sleep(.15)
+                continue
+            if last!=(state,mask):
+                fast_until=time.monotonic()+1.5
+                now=seen if last and mask==last[1] else {i for i,v in enumerate(mask) if v}
+                if seen-now or (last and state['day']<last[0]['day']):return
+                extra={} if last or mode=='a' else dict(zone=zone(d,now),title=s.title,seed=seed,**s.player)
+                stamp=time.time()
+                row=dict(**state,**extra,new=sorted(now-seen),time=stamp)
+                journal.write(encode(row,last[0] if last else None))
+                latest[0]=(now,stamp)
+                if not last:
+                    threading.Thread(target=track,args=(d,path,state,latest,stop,journal),daemon=True).start()
+                last=state,mask
+                seen=now
+            time.sleep(.08 if state['battle'] else .008 if time.monotonic()<fast_until else .024)
+
+if __name__=='__main__':
+    import sys
+    capture(sys.argv[1] if len(sys.argv)==2 else None)
