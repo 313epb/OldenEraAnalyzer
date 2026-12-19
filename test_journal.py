@@ -107,11 +107,10 @@ class LoggerTests(unittest.TestCase):
             self.assertEqual(banks.inspect_bank(100,2),2)
             self.assertEqual([banks.size('dragon_utopia',v) for v in banks.variants()['dragon_utopia']],[1,2,3,4])
 
-    def test_identical_guards(self):
-        from banks import guard_sizes
-        options=[dict(value=v,guardUnits=[dict(sid='dragon_upg',amount=1)])
-                 for v in (5000,5000,5000,5000,6000)]
-        self.assertEqual(guard_sizes(options),{5000:1,6000:1})
+    def test_only_selected_banks(self):
+        from banks import visible_sizes
+        self.assertEqual(visible_sizes([{'banks':{'1:black_tower':1,'2:ritual_pyre':3}}],1),
+                         {'2:ritual_pyre':3})
 
     def test_bank_rewind_and_presets(self):
         from banks import visible_sizes
@@ -120,7 +119,7 @@ class LoggerTests(unittest.TestCase):
         a=dict(day=1,time=1,active='h',res={},w=4,h=4,new=[],battle=False,heroes={'h':hero},banks={})
         b=dict(a,time=2,banks={'4:dragon_utopia':4})
         c=dict(b,time=3,heroes={'h':dict(hero,preset=2)})
-        d=dict(c,time=4,banks={**b['banks'],'5:other':1})
+        d=dict(c,time=4,banks={**b['banks'],'5:boreal_call':1})
         rows=[a]
         for r in (b,c,d):
             rows.append(decode(json.loads(json.dumps(encode(r,rows[-1]))),rows[-1]))

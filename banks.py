@@ -2,15 +2,10 @@
 import json
 from functools import lru_cache
 
-def guard_sizes(options):
-    groups={}
-    by_value={}
-    for opt in options:
-        guard=tuple(sorted((u['sid'],u['amount']) for u in opt['guardUnits']))
-        rank=groups.setdefault(guard,len(groups)+1)
-        by_value.setdefault(opt['value'],set()).add(rank)
-    return {value:next(iter(ranks)) if len(ranks)==1 and len(groups)<=4 else 0
-            for value,ranks in by_value.items()}
+SIZED=frozenset({
+    'boreal_call','jousting_range','petrified_memorial','point_of_balance',
+    'ritual_pyre','the_gorge','unforgotten_grave','dragon_utopia',
+})
 
 @lru_cache(maxsize=1)
 def variants():
@@ -20,8 +15,9 @@ def variants():
         if not path.startswith('DB/objects_logic/event_banks/guarded_') or not path.endswith('.json'):continue
         for row in json.loads(z.read(path).decode('utf-8-sig'),strict=False)['array']:
             options=row.get('variants',[])
-            if any(opt.get('guardUnits') for opt in options):
-                result[row['id']]=guard_sizes(options)
+            if row['id'] in SIZED and len(options)==4:
+                result[row['id']]={opt['value']:i for i,opt in enumerate(options,1)
+                                   if sum(o['value']==opt['value'] for o in options)==1}
     return result
 
 def size(sid,value):
@@ -40,4 +36,6 @@ def mark(node,sid):
     return str(node)+':'+sid
 
 def visible_sizes(records,end):
-    return records[end-1].get('banks',{}) if end else {}
+    if not end:return {}
+    return {key:value for key,value in records[end-1].get('banks',{}).items()
+            if key.partition(':')[2].removeprefix('custom_') in SIZED}
