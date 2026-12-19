@@ -11,7 +11,7 @@ class UpdateTests(unittest.TestCase):
     def setUp(self):
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.exe=Path(tmp.name)/'Analyzer.exe'
+        self.exe=Path(tmp.name)/'Logger.exe'
         self.exe.write_bytes(b'old')
         self.original=u.digest(self.exe)
         self.info=dict(tag='v99.0.10-1',size=3,sha256=hashlib.sha256(b'new').hexdigest())

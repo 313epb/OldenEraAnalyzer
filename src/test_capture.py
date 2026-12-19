@@ -10,7 +10,7 @@ class CaptureTest(unittest.TestCase):
         recorder=importlib.util.module_from_spec(spec)
         positions=Mock()
         positions.battle.return_value=1
-        modules=dict(oe_log=Mock(pid=1),positions=positions,cast_sync=Mock())
+        modules=dict(oe_log=Mock(pid=1),positions=positions,cast_sync=Mock(),adventure=Mock(),fairplay=Mock())
         with TemporaryDirectory() as tmp, patch.dict(sys.modules,modules), patch.dict(os.environ,OE_CAPTURE_KEY='session'), patch('campaigns.Monitor') as monitor:
             spec.loader.exec_module(recorder)
             recorder.root=Path(tmp)

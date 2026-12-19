@@ -63,18 +63,22 @@ class Tracker:
   try:
    if not self.b:self.b=battle(view)
    if not valid_battle(self.b):self.b=0;return
-   if not (self.path.parent/'field.json').exists():
+   if not getattr(self,'field_saved',False):
     tiles=array(q(q(self.b+120)+24))
     if tiles:
      field={key:[cell(x) for x in tiles if read(x+offset,1)==bytes([1])] for key,offset in [('blockedByMap',56),('blockedFromAll',57)]}
+     from fairplay import require_play
+     require_play(self.world)
+     self.field_saved=True
      (self.path.parent/'field.json').write_text(json.dumps(field))
    frame=snapshot(self.b)
    hero=(frame['heroes'] or [None])[0]
    if hero and self.session_info:
     if self.gear is None:
      from equipment import battle_equipment
-     self.gear=battle_equipment(self.session_info,hero['hero'])
-    hero['equipment']=self.gear
+     self.gear=battle_equipment(self.session_info,hero['hero'],self.world)
+    if self.gear:hero.update(self.gear)
+   if self.prev and all(frame[k]==self.prev.get(k) for k in frame) and not self.effects:return
    from shackles import update
    update(frame,self.effects,self.shackled)
    self.effects.clear()
@@ -82,8 +86,10 @@ class Tracker:
    frame["options"]=options(frame,self.graph)
    frame['predictions']=predict(frame,frame['options'])
    if frame!=self.prev:
+    from fairplay import require_play
+    require_play(self.world)
     with self.path.open('a',encoding='utf8') as f:
-     f.write(json.dumps(dict(after_event=seq,time=datetime.datetime.now().isoformat(timespec='milliseconds'),**frame))+'\n')
+     f.write(json.dumps(dict(after_event=seq,time=datetime.datetime.now().isoformat(timespec='milliseconds'),**frame),separators=(',',':'))+'\n')
     write_table(self.path.parent/"current_turn.txt",frame)
     self.prev=frame
   except (ValueError,struct.error):return

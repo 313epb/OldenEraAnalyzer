@@ -16,6 +16,9 @@ def encode(row,previous=None):
         return data
     data={'day':row['day'],'time':row['time'],'delta':1}
     if row['new']:data['new']=row['new']
+    if row.get('banks')!=previous.get('banks'):
+        old_banks=previous.get('banks',{})
+        data['checked']={k:v for k,v in row.get('banks',{}).items() if old_banks.get(k)!=v}
     for key in ('battle','active','res','w','h'):
         if row[key]!=previous[key]:data[key]=row[key]
     heroes=row['heroes']
@@ -36,6 +39,8 @@ def decode(data,previous=None):
     changes=data.pop('changes',None)
     row={k:previous[k] for k in ('battle','active','res','w','h','heroes')}
     row['new']=[]
+    if 'banks' in previous:row['banks']=previous['banks']
+    if 'checked' in data:row['banks']={**row.get('banks',{}),**data.pop('checked')}
     row.update(data)
     if changes:
         heroes=row['heroes'].copy()
@@ -49,6 +54,7 @@ class Journal:
         self.out=out
         self.lock=Lock()
         self.guards={}
+        self.guards_started=False
 
     def write(self,data):
         line=json.dumps(data,ensure_ascii=False,separators=(',',':'))+'\n'
@@ -59,7 +65,8 @@ class Journal:
     def update_guards(self,active,stamp):
         changes={str(n):g['ranges'] for n,g in active.items() if self.guards.get(n)!=g['start']}
         changes.update({str(n):None for n in self.guards.keys()-active.keys()})
-        self.write({'time':stamp,'guards':changes})
+        if changes or not self.guards_started:self.write({'time':stamp,'guards':changes})
+        self.guards_started=True
         self.guards={n:g['start'] for n,g in active.items()}
 
 
@@ -85,4 +92,4 @@ def resume_snapshot(path,seed,state,seen):
             if previous is None and data.get('seed')!=seed:return False
             previous=decode(data,previous)
             explored.update(previous['new'])
-    return previous is not None and explored==seen and all(previous[k]==v for k,v in state.items())
+    return previous is not None and explored==seen and all(previous.get(k)==v for k,v in state.items())

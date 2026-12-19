@@ -146,13 +146,22 @@ def movements(records,day):
     for i,r in enumerate(records):
         if r['day']!=day:continue
         if prev:
-            for k,h in r['heroes'].items():
-                old=prev['heroes'].get(k)
-                if not old or old['node']==h['node']:continue
-                if not runs or runs[-1]['hero']!=k:
+            heroes=r['heroes']
+            old=prev['heroes']
+            switched=next((k for k,h in heroes.items() if k in old and (
+                h.get('preset')!=old[k].get('preset') or h.get('equipment')!=old[k].get('equipment'))),None)
+            actor=switched or r.get('active')
+            if actor not in heroes:actor=next(iter(heroes),None)
+            event=actor is not None and (r.get('banks')!=prev.get('banks') or switched is not None)
+            for k,h in heroes.items():
+                if k not in old:continue
+                moved=old[k]['node']!=h['node']
+                if not moved and not (event and k==actor):continue
+                if event or not runs or runs[-1]['hero']!=k or runs[-1].get('event'):
                     if runs:runs[-1]['end']=i
-                    runs.append(dict(hero=k,start=i,end=i+1,path=[old['node']]))
-                runs[-1]['path'].append(h['node'])
+                    runs.append(dict(hero=k,start=i,end=i+1,path=[old[k]['node']]))
+                    if event:runs[-1]['event']=True
+                if moved:runs[-1]['path'].append(h['node'])
         if runs:runs[-1]['end']=i+1
         prev=r
     return runs
@@ -519,6 +528,8 @@ class Scouting:
         since=self.records[left]['time']
         self.visible=[o for o in self.objects if o[0] in self.seen and (o[3] is None or o[3]>=since)]
         self.until=stamp
+        from banks import visible_sizes
+        self.bank_sizes=visible_sizes(self.records,end)
         self.guards={g['node']:g for g in self.guard_log or ()
                      if g['node'] in self.seen and g['start']<=stamp
                      and (g.get('end') is None or g['end']>stamp)}
@@ -600,7 +611,8 @@ class Scouting:
             st=self.stats[self.key]
             h=st['hero']
             self.hero.config(text='  '+labels().get(h['sid'],h['sid']),image=self.icons.get(h['sid'],38,'portrait',GOLD) or '')
-            self.metrics.config(text=f"{st['mp']} ОД за день   ·   Осталось {h['mp']}   ·   {h['xp']} опыта")
+            preset=f"  ·  Набор {h['preset']+1}" if h.get('preset') in (0,1,2) else ''
+            self.metrics.config(text=f"{st['mp']} ОД · Осталось {h['mp']} · {h['xp']} опыта{preset}",wraplength=280)
             if st['res']:chips('Собрано за день · оценка',st['res'])
             else:block('Собрано за день · оценка','Нет отмеченных наград')
         else:
@@ -609,6 +621,12 @@ class Scouting:
         if not self.mapstamp:
             t.insert('end','В записи пока нет координат объектов.\n\n','note')
         else:
+            from banks import mark
+            checked=[]
+            for n,sid,_,_ in self.visible:
+                level=self.bank_sizes.get(mark(n,sid))
+                if level is not None:checked.append(caption(sid)+' · '+(f'размер {level}' if level else 'проверено'))
+            if checked:block('Проверенные банки','\n'.join(checked))
             finds=self.discovered if self.overview or self.stage else self.visible
             resources=Counter()
             sites=Counter()

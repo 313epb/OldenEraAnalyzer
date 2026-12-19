@@ -58,7 +58,7 @@ class Doll:
             self.hide()
             return
         self.x,self.y=event.x_root,event.y_root
-        key=(event.widget,sid,identity,seed,day,stamp,hero.get('equipment'))
+        key=(event.widget,sid,identity,seed,day,stamp,hero.get('equipment'),hero.get('preset'))
         if key==self.key:return
         self.hide()
         self.key=key
@@ -69,7 +69,8 @@ class Doll:
         if (isinstance(gear,list) and len(gear)==14 and all(
                 v is None or (isinstance(v,list) and len(v)==2 and isinstance(v[0],str)
                 and isinstance(v[1],int)) for v in gear)):
-            self.draw(sid,gear,'Экипировка в записи')
+            preset=self.key[-1]
+            self.draw(sid,gear,f'Набор {preset+1} из 3 · в записи' if preset in (0,1,2) else 'Экипировка в записи')
             return
         token=self.generation
         result=queue.SimpleQueue()

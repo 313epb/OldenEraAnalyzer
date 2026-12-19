@@ -60,7 +60,12 @@ def record(b=0):
  session=Monitor()
  info=session.read() if key else None
  if key and (not info or info['key']!=key):return
+ from fairplay import require_play
+ from adventure import find as find_world
+ world=find_world(info.get('day'),info.get('seed')) if info else None
+ require_play(world)
  view=find()
+ require_play(world)
  if key and (session.read() or {}).get('key')!=key:return
  folder=root/datetime.datetime.now().strftime('Direct-%Y%m%d-%H%M%S-%f')
  folder.mkdir()
@@ -69,6 +74,7 @@ def record(b=0):
  tracker=Tracker(folder)
  tracker.b=b
  tracker.session_info=info
+ tracker.world=world
  cursor=Cursor()
  sig=None
  due=0
@@ -76,6 +82,7 @@ def record(b=0):
  started=False
  with (folder/'events.jsonl').open('w',encoding='utf8') as out,(folder/'battle.txt').open('w',encoding='utf-8-sig') as log:
   while True:
+   require_play(world)
    if end.ended() or (key and (session.read() or {}).get('key')!=key):
     tracker.tick(view,cursor.seq)
     if tracker.path.exists():export(folder)
@@ -113,7 +120,8 @@ def record(b=0):
      for entry in cursor.delta((k[0],v) for k,v in blocks.items()):
       if '«Оковы»' in entry['text']:tracker.effects.append(entry['text'])
       entry['observed']=datetime.datetime.now().isoformat(timespec='milliseconds')
-      out.write(json.dumps(entry,ensure_ascii=False)+'\n')
+      require_play(world)
+      out.write(json.dumps(entry,ensure_ascii=False,separators=(',',':'))+'\n')
       log.write(entry['text']+'\n')
      log.flush()
      out.flush()

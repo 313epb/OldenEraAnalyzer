@@ -57,7 +57,7 @@ class App:
         backfill(initial_archive)
         self.battle_rows={}
         from updater import TAG, Updates
-        w.title('Olden Era   /   Анализ партии   ·   '+TAG)
+        w.title('Logger   /   Olden Era   ·   '+TAG)
         w.configure(bg=BG)
         w.geometry(f'{min(1640,w.winfo_screenwidth()-60)}x{min(980,w.winfo_screenheight()-90)}')
         w.minsize(1130,690)
@@ -451,7 +451,7 @@ class App:
         if recording():
             self.status.config(text='Этот бой ещё записывается');return
         title=self.tree.item(selected[0],'text')
-        if not messagebox.askyesno('Удалить бой?',f"{metadata(d)['title']} · День {metadata(d)['day']} · {title}\n{d.name}\n\nПереместить бой в корзину анализатора? Его можно восстановить.",parent=self.w,default='no'):return
+        if not messagebox.askyesno('Удалить бой?',f"{metadata(d)['title']} · День {metadata(d)['day']} · {title}\n{d.name}\n\nПереместить бой в корзину Logger? Его можно восстановить.",parent=self.w,default='no'):return
         if recording() or d not in self.dirs:return
         index=self.dirs.index(d)
         if not self.move_battle(d,ROOT/'Trash'):return
@@ -642,7 +642,7 @@ class App:
                 if stamp-row['time']>10:break
                 previous=next((h for h in row['heroes'].values() if h['sid']==hero['hero']),None)
                 if previous and previous.get('equipment') is not None:
-                    hero=dict(hero,equipment=previous['equipment'])
+                    hero=dict(hero,equipment=previous['equipment'],preset=previous.get('preset'))
                 break
         return hero,game[1],day,stamp,None
 
@@ -665,6 +665,7 @@ class App:
             extra=f"   ·   Ур. {hero['level']}    Мана {mana}/{hero['max_mana']}"
             if energy:extra+=f"    Энергия {energy['value']}/{energy['cap']}"
         icon=self.scouting.icons.get(hero['hero'],38,'portrait',GOLD) if hero else None
+        if hero and hero.get('preset') in (0,1,2):extra+=f"    Набор {hero['preset']+1}"
         self.title.config(image=icon or '',compound='left',text=('  ' if icon else '')+r.title()+extra,wraplength=max(450,self.board.winfo_width()-32))
         stamp=r.log[action['start']-1][2:10] if action and action['start'] else f['time'][11:19]
         self.sub.config(text=f"{stamp}   •   {r.note}",wraplength=max(420,self.board.winfo_width()-35))
@@ -969,6 +970,7 @@ class App:
             self.target=identity
             self.monitor=Monitor()
             self.monitor.since=identity[1]/10000000-11644473600-2
+            self.blocked_generation=None
             self.auto=True
             self.retry=self.next_scan=0
             for btn in (self.record,self.scout_button):
@@ -1025,9 +1027,21 @@ class App:
             self.stop_adventure()
             self.next_scan=0
             self.adventure_generation=generation
+        from fairplay import BLOCKED
         if self.adventure and self.adventure.poll() is not None:
+            if self.adventure.returncode==BLOCKED:self.blocked_generation=generation
             self.adventure=None
             self.next_scan=now+8
+        if self.proc and self.proc.poll()==BLOCKED:
+            self.blocked_generation=generation
+            self.halt()
+        if generation and generation==getattr(self,'blocked_generation',None):
+            text='Запись заблокирована · читы, конец игры или режим не подтверждён'
+            self.status.config(text=text)
+            self.scouting.status.config(text=text)
+            self.scouting.active_path=None
+            self.follow=False
+            return
         if self.auto and session and session.local and session.day and not session.loading and not session.active and not self.proc and not self.adventure and now>=self.next_scan:
             cmd=[sys.executable,str(Path(__file__).with_name('adventure.py'))]
             if self.resume_log:cmd.append(self.resume_log)
@@ -1035,7 +1049,8 @@ class App:
                 creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0),stderr=subprocess.DEVNULL)
             self.resume_log=None
             self.scan_time=time.time()
-        self.scouting.refresh()
+        # The idle archive has no writer. Imports, deletes and restores explicitly refresh it.
+        if self.auto or self.scouting.active_path:self.scouting.refresh()
         previous=self.scouting.active_path
         self.scouting.active_path=None
         text='Ожидаю локальную партию' if self.auto else 'Запись выключена'
@@ -1087,6 +1102,7 @@ class App:
                         self.done.add(self.process_key)
                         self.status.config(text='Сохранено • жду боя')
                     self.halt()
+            if session and (session.file,session.generation)==getattr(self,'blocked_generation',None):return
             if self.auto and active and not self.proc and active['key'] not in self.done and time.monotonic()>=self.retry:
                 self.begin(active)
             if self.follow and self.dirs:
@@ -1124,7 +1140,7 @@ if __name__=='__main__':
         folder=filedialog.askdirectory(title='Укажите папку с HeroesOldenEra.exe',parent=root)
         if not folder:sys.exit(0)
         if not (Path(folder)/game_process.CORE).is_file():
-            messagebox.showerror('Olden Era','Не найден Core.zip. Запустите игру и откройте анализатор заново.')
+            messagebox.showerror('Olden Era','Не найден Core.zip. Запустите игру и откройте Logger заново.')
             sys.exit(0)
         (DATA/'game-folder.txt').write_text(folder,encoding='utf8')
         root.deiconify()

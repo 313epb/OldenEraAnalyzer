@@ -91,3 +91,60 @@ class EquipmentTests(unittest.TestCase):
             self.assertEqual(equipment(4000,100)[3],['helmet_artifact',2])
             put(624,'i',9)
             self.assertIsNone(equipment(4000,100))
+
+class LoggerTests(unittest.TestCase):
+    def test_scoped_inspection(self):
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import banks
+        api=SimpleNamespace(items=lambda ptr,fmt,limit:[2],integer=lambda p:24400,string=lambda p:'dragon_utopia')
+        addresses=[]
+        memory=SimpleNamespace(q=lambda p:addresses.append(p) or p)
+        with patch.dict(sys.modules,adventure=api,oe_log=memory),patch.object(banks,'variants',return_value={'dragon_utopia':{13750:1,24400:2,35600:3,41900:4}}):
+            self.assertIsNone(banks.inspect_bank(100,0))
+            self.assertEqual(addresses,[180])
+            self.assertEqual(banks.inspect_bank(100,2),2)
+            self.assertEqual([banks.size('dragon_utopia',v) for v in banks.variants()['dragon_utopia']],[1,2,3,4])
+
+    def test_identical_guards(self):
+        from banks import guard_sizes
+        options=[dict(value=v,guardUnits=[dict(sid='dragon_upg',amount=1)])
+                 for v in (5000,5000,5000,5000,6000)]
+        self.assertEqual(guard_sizes(options),{5000:1,6000:1})
+
+    def test_bank_rewind_and_presets(self):
+        from banks import visible_sizes
+        from scouting import movements
+        hero=dict(node=3,preset=0,equipment=[])
+        a=dict(day=1,time=1,active='h',res={},w=4,h=4,new=[],battle=False,heroes={'h':hero},banks={})
+        b=dict(a,time=2,banks={'4:dragon_utopia':4})
+        c=dict(b,time=3,heroes={'h':dict(hero,preset=2)})
+        d=dict(c,time=4,banks={**b['banks'],'5:other':1})
+        rows=[a]
+        for r in (b,c,d):
+            rows.append(decode(json.loads(json.dumps(encode(r,rows[-1]))),rows[-1]))
+        self.assertEqual(rows,[a,b,c,d])
+        runs=movements(rows,1)
+        self.assertEqual([r['end'] for r in runs],[2,3,4])
+        self.assertEqual(visible_sizes(rows,4),d['banks'])
+        self.assertEqual(visible_sizes(rows,2),b['banks'])
+        self.assertEqual(visible_sizes(rows,1),{})
+        self.assertEqual(rows[1]['heroes']['h']['preset'],0)
+        self.assertEqual(rows[2]['heroes']['h']['preset'],2)
+
+    def test_blocked_modes(self):
+        from fairplay import allowed,require_play
+        import struct,sys
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        ptr={100:1,284:400,400:2,132:600,448:700,632:800,832:900,900:3}
+        values={416:0,520:0,616:0,724:1,732:0,824:1,932:0,936:0,1196:0}
+        api=SimpleNamespace(q=ptr.get,name={1:'Data',2:'StartInfo',3:'Side'}.get,
+                            read=lambda p,n:struct.pack('<i',values[p])[:n])
+        with patch.dict(sys.modules,oe_log=api):
+            self.assertTrue(allowed(100))
+            for field in (416,520,936,1196):
+                with patch.dict(values,{field:1}):
+                    self.assertFalse(allowed(100))
+                    with self.assertRaises(SystemExit):require_play(100)
