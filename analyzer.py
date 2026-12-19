@@ -126,6 +126,12 @@ class App:
         self.scale.pack(fill='x',expand=True,side='left',padx=14)
         style=ttk.Style(w)
         style.theme_use('clam')
+        from hero_doll import framed
+        for tree_style in ('Inset.Treeview','Important.Treeview'):
+            style.layout(tree_style,[('Treeview.treearea',{'sticky':'nswe'})])
+        style.configure('Important.Treeview',rowheight=34,font=('Segoe UI',9))
+        style.configure('TNotebook',bordercolor=PANEL,lightcolor=PANEL,darkcolor=PANEL)
+        style.configure('TNotebook.Tab',bordercolor=PANEL,lightcolor=PANEL,darkcolor=PANEL)
         # Shared controls for the archive, both replay tabs and child windows.
         for control,thumb in (('TScrollbar','#49677c'),('TScale','#508e99')):
             style.configure(control,troughcolor=BG,bordercolor=BG,background=thumb,
@@ -149,7 +155,10 @@ class App:
         right=line(w);right.pack(side='right',fill='y',padx=(0,14))
         self.detail=label(right,'',GOLD,12,True,wraplength=390);self.detail.pack(fill='x',padx=14,pady=(12,3))
         self.stats=label(right,'',INK,10,justify='left');self.stats.pack(fill='x',padx=14,pady=(0,10))
-        self.tabs=ttk.Notebook(right,width=405);self.tabs.pack(expand=True,fill='both',padx=6,pady=5)
+        tab_rim=framed(right)
+        tab_rim.pack(expand=True,fill='both',padx=6,pady=5)
+        self.tabs=ttk.Notebook(tab_rim,width=393)
+        self.tabs.pack(expand=True,fill='both',padx=6,pady=6)
         self.lists=[]
         for title in ['Атаки','Отряды','Журнал']:
             pane=line(self.tabs);self.tabs.add(pane,text='  '+title+'  ')
@@ -169,8 +178,10 @@ class App:
         self.title=label(left,'',INK,15,True);self.title.pack(fill='x',padx=16,pady=(10,0))
         self.scouting.doll.bind(self.title,lambda e:self.battle_hero())
         self.sub=label(left,'',DIM,10);self.sub.pack(fill='x',padx=16,pady=4)
-        self.board=tk.Canvas(left,bg='#101b28',highlightthickness=0)
-        self.board.pack(fill='both',expand=True,padx=8)
+        board_rim=framed(left)
+        board_rim.pack(fill='both',expand=True,padx=2)
+        self.board=tk.Canvas(board_rim,bg='#101b28',highlightthickness=0)
+        self.board.pack(fill='both',expand=True,padx=6,pady=6)
         self.board.bind('<Configure>',self.resize_board)
         self.board.bind('<Button-1>',self.click)
         self.queue=tk.Canvas(left,height=86,width=1,bg=PANEL,highlightthickness=0,xscrollincrement=12)
@@ -182,7 +193,10 @@ class App:
         self.queue.bind('<Button-1>',self.queue_click)
         self.queue_hint=''
         self.queue_units={}
-        card=line(left,TILE);card.pack(fill='x',padx=8,pady=(0,8))
+        card_rim=framed(left)
+        card_rim.pack(fill='x',padx=2,pady=(0,4))
+        card=line(card_rim,TILE)
+        card.pack(fill='x',padx=6,pady=6)
         self.badges=[label(card) for _ in range(3)]
         self.event=label(card,'',INK,10,justify='left',height=3)
         self.event.pack(side='right',fill='x',expand=True,padx=6,pady=6)
@@ -989,8 +1003,11 @@ class App:
         dialog.transient(self.w)
         dialog.configure(bg=BG)
         label(dialog,'Выберите игру. В сети записываются свои герои и бои.',INK).pack(padx=18,pady=12)
-        body=line(dialog,BG)
-        body.pack(fill='x',padx=18)
+        from hero_doll import framed
+        rim=framed(dialog,BG)
+        rim.pack(fill='x',padx=10)
+        body=line(rim,BG)
+        body.pack(fill='x',padx=9,pady=8)
         def choose(identity):
             try:
                 game_process.verify(identity)

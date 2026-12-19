@@ -335,18 +335,7 @@ class Scouting:
         self.trash_button.pack(side='right')
         style=ttk.Style(left)
         style.layout('Inset.Treeview',[('Treeview.treearea',{'sticky':'nswe'})])
-        def framed(host):
-            rim=tk.Canvas(host,bg=PANEL,highlightthickness=0,bd=0,width=1,height=1)
-            def paint(event):
-                w,h=event.width-1,event.height-1
-                rim.delete('trim')
-                rim.create_rectangle(2,2,w-2,h-2,outline='#416077',tags='trim')
-                for x,dx in ((2,1),(w-2,-1)):
-                    for y,dy in ((2,1),(h-2,-1)):
-                        rim.create_line(x+16*dx,y,x+5*dx,y,x,y+5*dy,x,y+16*dy,fill='#cf9e57',tags='trim')
-                        rim.create_rectangle(x-1,y-1,x+1,y+1,outline=GOLD,tags='trim')
-            rim.bind('<Configure>',paint)
-            return rim
+        from hero_doll import framed
         archive=framed(left)
         archive.pack(fill='both',expand=True,padx=6)
         inner=tk.Frame(archive,bg=PANEL)
@@ -438,8 +427,10 @@ class Scouting:
         tree.pack(fill='x',expand=True)
         tree.bind('<ButtonRelease-1>',lambda e:self.goto_important(tree.identify_row(e.y)))
         tree.bind('<Return>',lambda e:self.goto_important(tree.focus()))
-        box=tk.Frame(right,bg=PANEL)
-        box.pack(fill='both',expand=True,pady=(6,0))
+        detail_rim=framed(right)
+        detail_rim.pack(fill='both',expand=True,padx=10,pady=6)
+        box=tk.Frame(detail_rim,bg=PANEL)
+        box.pack(fill='both',expand=True,padx=6,pady=6)
         scroll=ttk.Scrollbar(box)
         scroll.pack(side='right',fill='y')
         self.detail=tk.Text(box,bg=PANEL,fg=INK,wrap='word',font=('Segoe UI',10),padx=12,pady=6,
@@ -499,13 +490,15 @@ class Scouting:
         self.body.bind('<Unmap>',lambda e:self.pinned_doll.hide(),add='+')
         self.doll.bind(self.hero,lambda e:self.hero_data(self.key))
         self.doll.bind(self.list,lambda e:self.hero_data(self.list.identify_row(e.y)))
-        self.canvas=Map(middle)
+        map_rim=framed(middle)
+        map_rim.pack(fill='both',expand=True,padx=3)
+        self.canvas=Map(map_rim)
         self.hero_press=None
         self.canvas.bind('<ButtonPress-1>',self.press_hero,add='+')
         self.canvas.bind('<B1-Motion>',self.drag_hero,add='+')
         self.canvas.bind('<ButtonRelease-1>',self.release_hero,add='+')
         self.doll.bind(self.canvas,lambda e:self.hero_data(self.canvas.hero_at(e)))
-        self.canvas.pack(fill='both',expand=True,padx=8)
+        self.canvas.pack(fill='both',expand=True,padx=6,pady=6)
         self.canvas.bind('<Configure>',lambda e:self.draw())
         self.canvas.bind('<MouseWheel>',self.zoom_wheel)
 
@@ -928,7 +921,12 @@ class Scouting:
             body='В записи нет данных о размере'
         root=tree.winfo_toplevel()
         color=FRAMES[kind][0]
-        tip=self.important_tip=tk.Frame(root,bg=BG,highlightbackground=color,highlightthickness=1)
+        from hero_doll import framed
+        outer=self.important_tip=tk.Frame(root,bg=BG)
+        rim=framed(outer,BG)
+        rim.pack()
+        tip=tk.Frame(rim,bg=BG)
+        tip.pack(padx=6,pady=6)
         self.tip_row=row
         icon=self.icons.get(sid,42,'tile',color)
         if icon:tk.Label(tip,image=icon,bg=BG).grid(row=0,column=0,rowspan=2,padx=(9,0),pady=8)
@@ -938,8 +936,8 @@ class Scouting:
             row=1,column=1,sticky='w',padx=10,pady=(0,9))
         x=tree.winfo_rootx()-root.winfo_rootx()-9
         y=tree.winfo_rooty()-root.winfo_rooty()+event.y
-        tip.place(x=x,y=y,anchor='e')
-        tip.lift()
+        outer.place(x=x,y=y,anchor='e')
+        outer.lift()
 
     def update_important(self,standing):
         targets=defaultdict(set)

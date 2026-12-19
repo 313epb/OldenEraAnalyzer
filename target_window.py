@@ -66,11 +66,14 @@ class TargetWindow:
         links.pack(side='bottom',fill='x',padx=14,pady=7)
         for caption,url in [('Правила боя · официальная вики ↗','https://wiki.hoodedhorse.com/Heroes_of_Might_and_Magic_Olden_Era/Combat_System'),('Приманки · Heavenly Forge ↗','https://heavenlyforge.gg/guides/beginner/piles-a-une-unite')]:
             tk.Button(links,text=caption,command=lambda u=url:webbrowser.open(u),fg='#69d9d4',bg=w['bg'],relief='flat',cursor='hand2').pack(side='left')
-        scroll=ttk.Scrollbar(w)
-        scroll.pack(side='right',fill='y')
-        self.box=t=tk.Text(w,bg='#0c131d',fg='#edf3fa',bd=0,highlightthickness=0,padx=15,pady=10,wrap='word',font=('Segoe UI',11),spacing3=5,yscrollcommand=scroll.set,tabs=('290','390','490','590'))
+        from hero_doll import framed
+        rim=framed(w)
+        rim.pack(fill='both',expand=True,padx=8)
+        scroll=ttk.Scrollbar(rim)
+        scroll.pack(side='right',fill='y',padx=(0,6),pady=6)
+        self.box=t=tk.Text(rim,bg='#0c131d',fg='#edf3fa',bd=0,highlightthickness=0,padx=15,pady=10,wrap='word',font=('Segoe UI',11),spacing3=5,yscrollcommand=scroll.set,tabs=('290','390','490','590'))
         scroll.configure(command=t.yview)
-        t.pack(fill='both',expand=True,padx=(12,0))
+        t.pack(fill='both',expand=True,padx=(6,0),pady=6)
         for tag,color in [('gold','#f6c56a'),('dim','#a0b2c7'),('blue','#69d9d4')]:
             t.tag_configure(tag,foreground=color)
         self.items=[]
