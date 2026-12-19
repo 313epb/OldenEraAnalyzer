@@ -296,13 +296,13 @@ class HeroCardTests(unittest.TestCase):
         self.assertEqual(App.battle_hero(view)[0]['army'],{'a':8})
 
 class ImportantObjectsTests(unittest.TestCase):
-    def test_grouping_preserves_locations_and_ignores_resources(self):
+    def test_grouping_excludes_trophies_and_resources(self):
         from scouting import important_objects
         from banks import mark
         from unittest.mock import patch
         kinds={'p':'Пандора','a':'Артефакт','b':'Банк','r':'Трофеи','gold':'Куча ресурсов'}
         objects=[(n,sid,None,None) for n,sid in enumerate(('p','a','b','r','gold','a'))]
         with patch('scouting.category',side_effect=kinds.get),patch('scouting.caption',side_effect=str):
-            groups=important_objects(objects+objects,{mark(2,'b'):3})
-        self.assertEqual(groups,((((0,'p'),None),),(((2,'b'),3),((3,'r'),None)),
+            groups=important_objects(objects+objects,{mark(2,'b'):3,mark(3,'r'):2})
+        self.assertEqual(groups,((((0,'p'),None),),(((2,'b'),3),),
                                  (((1,'a'),None),((5,'a'),None))))

@@ -277,7 +277,7 @@ def button(parent,text,fn,fg=INK):
                      activeforeground=INK,relief='flat',bd=0,padx=10,pady=6,font=('Segoe UI',10,'bold'),cursor='hand2')
 
 IMPORTANT=('Пандоры','Банки','Артефакты')
-IMPORTANT_KIND={'Пандора':0,'Банк':1,'Трофеи':1,'Артефакт':2}
+IMPORTANT_KIND={'Пандора':0,'Банк':1,'Артефакт':2}
 
 def important_objects(standing,bank_sizes):
     from banks import mark
@@ -986,6 +986,7 @@ class Scouting:
             from banks import mark
             checked=[]
             for n,sid,_,_ in self.visible:
+                if category(sid)!='Банк':continue
                 level=self.bank_sizes.get(mark(n,sid))
                 if level is not None:checked.append((n,sid,level))
             if checked:
