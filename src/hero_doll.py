@@ -13,11 +13,11 @@ DIM='#96acbf'
 BASE='#101c2a'
 # Index into the ordered hero_doll slots. Left and right are the hero's.
 LAYOUT=[
-    (5,64,76,'Плащ'),(3,180,76,'Голова'),(13,296,76,'Особый'),
-    (1,64,154,'Правая рука'),(0,296,154,'Левая рука'),
-    (7,64,232,'Кольцо I'),(2,180,232,'Доспех'),(8,296,232,'Кольцо II'),
-    (6,122,309,'Пояс'),(4,238,309,'Обувь'),
-    *[(9+i,51+86*i,394,'Предмет '+str(i+1)) for i in range(4)]
+    (5,46,58,'Плащ'),(3,132,58,'Голова'),(13,218,58,'Особый'),
+    (1,46,114,'Правая рука'),(0,218,114,'Левая рука'),
+    (7,46,170,'Кольцо I'),(2,132,170,'Доспех'),(8,218,170,'Кольцо II'),
+    (6,89,228,'Пояс'),(4,175,228,'Обувь'),
+    *[(9+i,34+65*i,285,'Предмет '+str(i+1)) for i in range(4)]
 ]
 
 
@@ -141,17 +141,15 @@ class Doll:
 
     def draw(self,sid,gear,source,skills=None):
         root=self.parent.winfo_toplevel()
-        screen=root.winfo_screenheight()
         count=sum(bool(x) for x in gear or ())
-        step=min(18,max(14,(screen-480)//max(1,count)))
-        height=447+max(1,count)*step
+        step=16
         rows=skill_rows(skills)
-        width=706
+        width=536
         army=self.army
         stacks=list(army.items()) if isinstance(army,dict) else []
-        army_height=36+max(1,(len(stacks)+1)//2)*37
+        army_height=30+max(1,(len(stacks)+1)//2)*32
         lines=sum(max(1,len(b)) for _,_,b in rows)
-        height=max(height,min(screen-54,64+len(rows)*32+lines*19+army_height))
+        height=max(330+max(1,count)*step,36+len(rows)*24+lines*16+army_height)
         # Prefer an overlay within Logger so hover never depends on the window
         # manager raising a separate popup, including on secondary monitors.
         if not self.pinned:
@@ -173,79 +171,99 @@ class Doll:
             else:win.overrideredirect(True)
             win.transient(root)
 
-        c=tk.Canvas(win,width=width,height=height,bg=BASE,highlightthickness=1,highlightbackground='#537089')
+        viewport=min(height,root.winfo_screenheight()-70)
+        c=tk.Canvas(win,width=width,height=viewport,bg=BASE,highlightthickness=1,highlightbackground='#537089')
+        if viewport<height:
+            c.configure(scrollregion=(0,0,width,height),yscrollincrement=16)
+            if self.pinned:
+                scroll=tk.Scrollbar(win,command=c.yview)
+                scroll.pack(side='right',fill='y')
+                c.config(yscrollcommand=scroll.set)
+                c.bind('<MouseWheel>',lambda e:c.yview_scroll(-3 if e.delta>0 else 3,'units'))
+            else:c.yview_moveto(1)
         c.pack()
-        def text(x,y,value,color=DIM,size=9,anchor='center',bold=False):
-            return c.create_text(x,y,text=value,anchor=anchor,fill=color,font=('Segoe UI',size,'bold' if bold else 'normal'))
-        text(14,17,labels().get(sid,sid),GOLD,11,'w',True)
-        text(346,17,f'{count} / 14' if gear else '—',TEAL,10,'e',True)
-        text(14,37,source,DIM,9,'w')
-        c.create_line(180,70,180,260,122,309,238,309,180,260,fill='#304963',width=2)
-        c.create_line(64,232,64,76,180,154,296,76,296,232,fill='#304963',width=2)
-        c.create_line(64,154,296,154,fill='#304963',width=2)
-        c.create_line(15,352,345,352,fill='#354e64')
-        portrait=self.icons.get(sid,76,'portrait',GOLD)
-        if portrait:c.create_image(180,154,image=portrait)
+        def full_name(event,value):
+            c.delete('full_name')
+            item=c.create_text(0,0,text=value,font=('Segoe UI',-12),width=width-24,anchor='nw',fill=INK,tags='full_name')
+            l,t,r,b=c.bbox(item)
+            x=max(6,min(event.x,width-(r-l)-7))
+            y=c.canvasy(event.y)+(14 if event.y<120 else -(b-t)-14)
+            c.move(item,x,y)
+            l,t,r,b=c.bbox(item)
+            box=c.create_rectangle(l-4,t-3,r+4,b+3,fill=BASE,outline=GOLD,tags='full_name')
+            c.tag_lower(box,item)
+        def text(x,y,value,color=DIM,size=12,anchor='center',bold=False,limit=None):
+            font=('Segoe UI',-size,'bold' if bold else 'normal')
+            item=c.create_text(x,y,text=value,anchor=anchor,fill=color,font=font)
+            if limit and c.bbox(item)[2]>limit:
+                if self.pinned:
+                    c.tag_bind(item,'<Enter>',lambda e:full_name(e,str(value)))
+                    c.tag_bind(item,'<Leave>',lambda e:c.delete('full_name'))
+                title=str(value)
+                while len(title)>1 and c.bbox(item)[2]>limit:
+                    title=title[:-1]
+                    c.itemconfigure(item,text=title+'…')
+            return item
+        text(10,12,labels().get(sid,sid),GOLD,14,'w',True,208)
+        text(256,12,f'{count} / 14' if gear else '—',TEAL,12,'e',True)
+        text(10,29,source,DIM,11,'w',limit=258)
+        c.create_line(132,58,132,195,89,228,175,228,132,195,fill='#304963',width=2)
+        c.create_line(46,170,46,58,132,114,218,58,218,170,fill='#304963',width=2)
+        c.create_line(46,114,218,114,fill='#304963',width=2)
+        c.create_line(10,261,254,261,fill='#354e64')
+        portrait=self.icons.get(sid,58,'portrait',GOLD)
+        if portrait:c.create_image(132,114,image=portrait)
         shown=0
         for index,x,y,caption in LAYOUT:
             item=gear[index] if gear else None
-            c.create_rectangle(x-22,y-22,x+22,y+22,fill='#1d3043',outline=GOLD if item else '#3a5064')
+            c.create_rectangle(x-17,y-17,x+17,y+17,fill='#1d3043',outline=GOLD if item else '#3a5064')
             if item:
                 code,level=item
-                icon=self.icons.get(code,40) or self.icons.get(code.removeprefix('magic_scroll_artifact_'),38)
+                icon=self.icons.get(code,31) or self.icons.get(code.removeprefix('magic_scroll_artifact_'),30)
                 if icon:c.create_image(x,y,image=icon)
                 else:text(x,y,'◆',GOLD,14)
                 if level>1:
-                    c.create_oval(x+7,y+6,x+24,y+23,fill=BASE,outline=GOLD)
-                    text(x+15,y+14,str(level),GOLD,8,bold=True)
-                row=451+step*shown
-                text(12,row,caption,DIM,8,'w')
-                title=item_name(code)
-                line=text(100,row,title,INK,9,'w')
-                if c.bbox(line)[2]>354:c.itemconfigure(line,font=('Segoe UI',8))
+                    c.create_oval(x+3,y+3,x+19,y+19,fill=BASE,outline=GOLD)
+                    text(x+11,y+11,str(level),GOLD,11,bold=True)
+                row=333+step*shown
+                text(8,row,caption,DIM,11,'w',limit=78)
+                text(80,row,item_name(code),INK,12,'w',limit=259)
                 shown+=1
             else:text(x,y,'·' if gear else '?','#66829a',13)
-            text(x,y+33,caption,GOLD if item else DIM,8)
-        if not shown:text(180,451,'Нет надетых артефактов' if gear else 'Нет данных для этого момента',DIM)
-        c.create_rectangle(360,0,width,height,fill='#142436',outline='#354e64')
+            text(x,y+25,caption,GOLD if item else DIM,11)
+        if not shown:text(132,332,'Нет надетых артефактов' if gear else 'Нет данных для этого момента',DIM)
+        c.create_rectangle(264,0,width,height,fill='#142436',outline='#354e64')
         army_top=height-army_height if rows else 0
         if rows:
-            text(377,18,'Навыки',GOLD,11,'w',True)
-            text(width-16,18,'Выбранные бонусы',TEAL,9,'e')
-            y=40
-            gap=min(32,(army_top-48)//(len(rows)+lines))
-            sub=min(19,(army_top-48-gap*len(rows))//lines)
+            text(274,14,'Навыки',GOLD,14,'w',True)
+            text(width-10,14,'Выбранные бонусы',TEAL,11,'e')
+            y=28
             for title,level,bonuses in rows:
-                c.create_line(376,y,width-14,y,fill='#354e64')
-                cy=y+gap//2
-                c.create_polygon(386,cy-11,398,cy,386,cy+11,374,cy,fill='#473d2c',outline=GOLD)
-                text(386,cy,level,GOLD,9,bold=True)
-                name=text(407,cy,title,INK,10,'w',True)
-                if c.bbox(name)[2]>625:c.itemconfigure(name,font=('Segoe UI',8,'bold'))
+                c.create_line(274,y,width-10,y,fill='#354e64')
+                cy=y+12
+                c.create_polygon(282,cy-9,291,cy,282,cy+9,273,cy,fill='#473d2c',outline=GOLD)
+                text(282,cy,level,GOLD,11,bold=True)
+                text(297,cy,title,INK,12,'w',True,475)
                 for i in range(5):
-                    x=633+i*12
-                    c.create_rectangle(x,cy-3,x+8,cy+3,fill=GOLD if i<level else '#344b60',outline='')
-                y+=gap
+                    x=480+i*10
+                    c.create_rectangle(x,cy-2,x+7,cy+2,fill=GOLD if i<level else '#344b60',outline='')
+                y+=24
                 for bonus in bonuses or [None]:
-                    text(386,y+sub//2,'◆' if bonus else '·',TEAL if bonus else DIM,8)
-                    label=text(407,y+sub//2,bonus or 'Бонусы не выбраны',TEAL if bonus else DIM,9,'w')
-                    if c.bbox(label)[2]>width-10:c.itemconfigure(label,font=('Segoe UI',8))
-                    y+=sub
-        c.create_line(371,army_top,width-10,army_top,fill='#354e64')
-        text(376,army_top+17,'Армия',GOLD,11,'w',True)
+                    text(282,y+8,'◆' if bonus else '·',TEAL if bonus else DIM,10)
+                    text(297,y+8,bonus or 'Бонусы не выбраны',TEAL if bonus else DIM,11,'w',limit=530)
+                    y+=16
+        c.create_line(274,army_top,width-10,army_top,fill='#354e64')
+        text(274,army_top+14,'Армия',GOLD,14,'w',True)
         if not stacks:
-            text(376,army_top+48,'Нет отрядов' if army=={} else 'Армия не записана',DIM,9,'w')
+            text(274,army_top+41,'Нет отрядов' if army=={} else 'Армия не записана',DIM,12,'w')
         for i,(unit,quantity) in enumerate(stacks):
-            x=370+168*(i%2)
-            y=army_top+51+37*(i//2)
-            icon=self.icons.get(unit,30)
-            if icon:c.create_image(x+15,y,image=icon)
+            x=271+132*(i%2)
+            y=army_top+41+32*(i//2)
+            icon=self.icons.get(unit,26)
+            if icon:c.create_image(x+13,y,image=icon)
             title=labels().get(unit+'_name',labels().get(unit,unit))
-            label=text(x+34,y-8,title,INK,9,'w')
-            while len(title)>2 and c.bbox(label)[2]>x+161:
-                title=title[:-1]
-                c.itemconfigure(label,text=title+'…')
-            text(x+34,y+8,'× '+str(quantity),TEAL,10,'w',True)
+            text(x+29,y-7,title,INK,11,'w',limit=x+129)
+            text(x+29,y+7,'× '+str(quantity),TEAL,12,'w',True)
         if embedded:
             x=px+16 if space>=width+22 else px-width-18
             y=max(0,min(py-40,root.winfo_height()-height-3))
