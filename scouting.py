@@ -276,6 +276,20 @@ def button(parent,text,fn,fg=INK):
     return tk.Button(parent,text=text,command=fn,bg='#213449',fg=fg,activebackground='#32526a',
                      activeforeground=INK,relief='flat',bd=0,padx=10,pady=6,font=('Segoe UI',10,'bold'),cursor='hand2')
 
+IMPORTANT=('Пандоры','Банки','Артефакты')
+IMPORTANT_KIND={'Пандора':0,'Банк':1,'Трофеи':1,'Артефакт':2}
+
+def important_objects(standing,bank_sizes):
+    from banks import mark
+    groups=[{} for _ in IMPORTANT]
+    for node,sid,_,_ in standing:
+        group=IMPORTANT_KIND.get(category(sid))
+        if group is not None:
+            groups[group][node,sid]=bank_sizes.get(mark(node,sid))
+    return tuple(tuple(sorted(entries.items(),key=lambda row:(caption(row[0][1]),row[0][0])))
+                 for entries in groups)
+
+
 class Scouting:
     def __init__(self,parent,sidebar=None):
         self.parent=parent
@@ -352,6 +366,34 @@ class Scouting:
         self.list.column('#0',width=245,minwidth=150)
         self.list.pack(fill='x',padx=10)
         self.list.bind('<<TreeviewSelect>>',self.select_hero)
+        self.important_key=None
+        self.important_rows={}
+        self.important_groups=[[] for _ in IMPORTANT]
+        nav=tk.Frame(right,bg=PANEL)
+        nav.pack(fill='x',padx=10,pady=(6,0))
+        self.important_title=label(nav,'Важные объекты',TEAL,10,True)
+        self.important_title.pack(anchor='w',pady=(0,3))
+        tabs=tk.Frame(nav,bg=PANEL)
+        tabs.pack(fill='x')
+        self.important_buttons=[]
+        for i,kind in enumerate(('Пандора','Банк','Артефакт')):
+            b=button(tabs,IMPORTANT[i],lambda i=i:self.next_important(i),FRAMES[kind][0])
+            b.config(font=('Segoe UI',9,'bold'),padx=3,pady=3,state='disabled')
+            b.pack(side='left',expand=True,fill='x',padx=1)
+            self.important_buttons.append(b)
+        style=ttk.Style(nav)
+        style.configure('Important.Treeview',rowheight=27,font=('Segoe UI',9))
+        grid=self.important_grid=tk.Frame(nav,bg=PANEL)
+        tree=self.important_list=ttk.Treeview(grid,show='tree',columns=('coords',),
+            height=3,selectmode='browse',style='Important.Treeview',cursor='hand2')
+        tree.column('#0',width=188,minwidth=100)
+        tree.column('coords',width=68,stretch=False,anchor='e')
+        bar=ttk.Scrollbar(grid,command=tree.yview)
+        bar.pack(side='right',fill='y')
+        tree.configure(yscrollcommand=bar.set)
+        tree.pack(fill='x',expand=True)
+        tree.bind('<ButtonRelease-1>',lambda e:self.goto_important(tree.identify_row(e.y)))
+        tree.bind('<Return>',lambda e:self.goto_important(tree.focus()))
         box=tk.Frame(right,bg=PANEL)
         box.pack(fill='both',expand=True,pady=(6,0))
         scroll=ttk.Scrollbar(box)
@@ -459,6 +501,7 @@ class Scouting:
             self.canvas.delete('all')
             self.progress.config(text='Нет записей')
             self.info.config(text='Откройте локальную партию для записи')
+            self.update_important([])
             self.doll_button.config(state='disabled')
             self.hero.config(text='Герои',image='')
             self.metrics.config(text='')
@@ -709,6 +752,7 @@ class Scouting:
         self.guard_button.config(text='⚔ '+str(len(self.guards)) if self.guard_log is not None else '⚔ —',
                                  state='normal' if self.guard_log is not None else 'disabled')
         standing=[o for o in self.visible if o[3] is None or o[3]>stamp]
+        self.update_important(standing)
         buildings=structures(standing,self.records[0]['w'],self.records[0]['h'],self.mirrored) if standing else set()
         visited={h['node'] for row in self.records[:end] for h in row['heroes'].values()} if standing else set()
         self.city_slots={}
@@ -777,6 +821,56 @@ class Scouting:
             self.summary()
         self.key=k
         self.show_detail()
+
+    def update_important(self,standing):
+        groups=important_objects(standing,self.bank_sizes if standing else {})
+        width=self.records[0]['w'] if self.records else 1
+        key=self.path,width,groups
+        if key==self.important_key:return
+        self.important_key=key
+        tree=self.important_list
+        previous=self.important_rows.get(tree.focus())
+        tree.delete(*tree.get_children())
+        self.important_rows.clear()
+        total=sum(map(len,groups))
+        self.important_title.config(text=f'Важные объекты · {total}' if total else 'Важные объекты · нет видимых')
+        if total:self.important_grid.pack(fill='x',pady=(3,0))
+        else:self.important_grid.pack_forget()
+        for i,entries in enumerate(groups):
+            self.important_buttons[i].config(text=f'{IMPORTANT[i]} {len(entries)}',
+                state='normal' if entries else 'disabled')
+            ids=self.important_groups[i]
+            ids.clear()
+            for target,level in entries:
+                node,sid=target
+                title=caption(sid)
+                if level:title+=f' · {level}'
+                icon=self.icons.get(sid,22,'tile',FRAMES[category(sid)][0])
+                item=tree.insert('','end',text=title,image=icon or '',
+                    values=(f'{node%width}, {node//width}',))
+                ids.append(item)
+                self.important_rows[item]=target
+                if target==previous:
+                    tree.selection_set(item)
+                    tree.focus(item)
+                    tree.see(item)
+
+    def next_important(self,group):
+        ids=self.important_groups[group]
+        if not ids:return
+        current=self.important_list.focus()
+        pos=(ids.index(current)+1)%len(ids) if current in ids else 0
+        self.goto_important(ids[pos])
+
+    def goto_important(self,item):
+        if item not in self.important_rows:return
+        node,sid=self.important_rows[item]
+        self.stop()
+        self.cancel_wheel()
+        self.important_list.focus(item)
+        self.important_list.selection_set(item)
+        self.important_list.see(item)
+        self.canvas.center_object(node,sid,0,1)
 
     def locate_find(self,event):
         for tag in self.detail.tag_names(f'@{event.x},{event.y}'):
@@ -894,13 +988,10 @@ class Scouting:
             for title,field in [('Пополнение','gain'),('Улучшено','upgrades'),('Убыло','lost')]:
                 block(title,describe(st[field],labels()))
             block('Армия',describe(h['army'],labels()))
-            block('История обменов','\n'.join(self.log[self.key]))
         block('Все герои · прирост',describe(self.total,RES))
         block('Без привязки',describe(self.unknown,RES))
         if self.guard_log is None:t.insert('end','В записи нет данных об охране.\n','note')
-        else:t.insert('end','⚔ Наведи на мечи, чтобы увидеть состав охраны и примерную зону контроля.\n','note')
         if self.partial_terrain:t.insert('end','В старой записи отмечены только занятые зданиями клетки.\n\n','note')
-        t.insert('end','В городе два места. Позиции героев у ворот и внутри оценены по порядку прибытия. Тёмные контуры — преграды. Пунктир — пропущенные позиции. Наведи курсор на знак для подробностей. Колесо мыши меняет масштаб. Перетаскивание двигает карту.','note')
         t.config(state='disabled')
         t.yview_moveto(0)
         self.draw()
