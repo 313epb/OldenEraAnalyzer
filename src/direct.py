@@ -1,0 +1,128 @@
+from app_paths import DATA, APP
+import time, json, datetime, re
+from oe_log import pid,read,name,q,meta,battle_refs
+from pathlib import Path
+root=DATA/'Battles'
+root.mkdir(exist_ok=True)
+def u(p):return q(p)&0xffffffff
+def label(t):return name(q(t))
+def pool(view):
+ if label(view)!='BhBattleLogMini' or not q(view+16):return 0
+ presenter=q(view+112)
+ pools=q(presenter+80)
+ texts=q(pools+64)
+ if label(q(q(texts+16)+16))=='TextMeshProUGUI[]':return texts
+ return 0
+def find():
+ cache=root/'mini.json'
+ if cache.exists():
+  saved=json.loads(cache.read_text())
+  if saved['pid']==pid and pool(saved['view']):return saved['view']
+ from oe_log import mini_class_name
+ namespace=b'Hex.Session.Battle.BattleLog\0'
+ for ref in battle_refs(mini_class_name()):
+  if read(q(ref+8),len(namespace))!=namespace:continue
+  for v in battle_refs(ref-16):
+   if not q(v+8) and pool(v):
+    cache.write_text(json.dumps(dict(pid=pid,view=v)))
+    return v
+ raise RuntimeError('Open manual combat and retry')
+def message(t):
+ if label(t)!='TextMeshProUGUI':return ''
+ s=q(t+224)
+ if label(s)!='String' or not 0<u(s+16)<16384:return ''
+ return read(s+20,u(s+16)*2).decode('utf-16le','replace')
+def rows(view):
+ texts=pool(view)
+ active=q(texts+24)
+ slots=q(active+24)
+ if not slots:return []
+ return [(i,message(q(slots+40+16*i))) for i in range(min(512,u(active+36))) if u(slots+32+16*i)!=4294967295]
+from cursor import Cursor
+class EndSignal:
+ def __init__(self):
+  logs=Path.home()/'AppData/LocalLow/Unfrozen/HeroesOldenEra/Logs/General'
+  self.file=max(logs.glob('*log.txt'),key=lambda f:f.stat().st_mtime).open('rb')
+  self.file.seek(0,2)
+  self.tail=b''
+ def ended(self):
+  chunk=self.tail+self.file.read()
+  self.tail=chunk[-15:]
+  return b'ModeBattle.OnEnd' in chunk
+
+def record(b=0):
+ end=EndSignal()
+ from positions import Tracker,battle
+ from cast_sync import export
+ import os
+ from campaigns import Monitor,save_meta
+ key=os.environ.get('OE_CAPTURE_KEY')
+ session=Monitor()
+ info=session.read() if key else None
+ if key and (not info or info['key']!=key):return
+ view=find()
+ if key and (session.read() or {}).get('key')!=key:return
+ folder=root/datetime.datetime.now().strftime('Direct-%Y%m%d-%H%M%S-%f')
+ folder.mkdir()
+ if info:save_meta(folder,info)
+ print('Connected',pid,folder,flush=True)
+ tracker=Tracker(folder)
+ tracker.b=b
+ cursor=Cursor()
+ sig=None
+ due=0
+ cache={}
+ started=False
+ with (folder/'events.jsonl').open('w',encoding='utf8') as out,(folder/'battle.txt').open('w',encoding='utf-8-sig') as log:
+  while True:
+   if end.ended() or (key and (session.read() or {}).get('key')!=key):
+    tracker.tick(view,cursor.seq)
+    if tracker.path.exists():export(folder)
+    print('Battle ended',cursor.seq)
+    break
+   if not pool(view):
+    print('Disconnected from battle UI')
+    break
+   now=time.monotonic()
+   current=battle(view)
+   if current:
+    if tracker.b and current!=tracker.b:
+     print("Battle instance changed")
+     break
+    started=True
+    tracker.b=current
+   # Round markers may temporarily replace the last unit event.
+   active=q(pool(view)+24)
+   slots=q(active+24)
+   refs=[]
+   for i in range(min(512,u(active+36))):
+    if u(slots+32+i*16)==4294967295:continue
+    t=q(slots+40+i*16)
+    ptr=q(t+224)
+    refs.append((i,t,ptr,u(ptr+16)))
+   if refs!=sig:
+    blocks={}
+    for ref in refs:
+     value=cache[ref] if ref in cache else message(ref[1])
+     if not value and ref[3]:break
+     blocks[ref]=value
+    else:
+     cache=blocks
+     sig=refs
+     for entry in cursor.delta((k[0],v) for k,v in blocks.items()):
+      if '«Оковы»' in entry['text']:tracker.effects.append(entry['text'])
+      entry['observed']=datetime.datetime.now().isoformat(timespec='milliseconds')
+      out.write(json.dumps(entry,ensure_ascii=False)+'\n')
+      log.write(entry['text']+'\n')
+     log.flush()
+     out.flush()
+     due=0
+   if now>=due:
+    tracker.tick(view,cursor.seq)
+    if cursor.seq and tracker.path.exists() and due==0:export(folder)
+    due=now+(.8 if started else .35)
+   time.sleep(.10)
+if __name__=='__main__':
+ try:record()
+ except KeyboardInterrupt:pass
+

@@ -1,0 +1,64 @@
+name: Windows release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+env:
+  OE_RELEASE_TAG: v1.14.${{ github.run_number }}-${{ github.run_attempt }}
+jobs:
+  publish:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - run: 'python -m pip install --only-binary=:all: --target .viewer_deps -r requirements.txt'
+      - run: python -m unittest test_capture test_journal test_updater
+      - run: python -B build_portable.py
+      - name: Publish verified Windows release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $tag = $env:OE_RELEASE_TAG
+          $zip = 'publish/OldenEra-Win64.zip'
+          $exe = 'publish/Analyzer.exe'
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          @{tag=$tag; sha256=$hash; size=(Get-Item $exe).Length} | ConvertTo-Json -Compress | Set-Content publish/update.json -Encoding ascii
+          gh release create $tag $exe $zip publish/update.json --target $env:GITHUB_SHA --title "OldenEraAnalyzer $tag" --notes "Windows x64 · Скачайте Analyzer.exe. Обновления доступны в приложении. SHA-256 Analyzer.exe: $hash"
+  download:
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Refresh the download branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download "$OE_RELEASE_TAG" -p Analyzer.exe -p update.json
+          echo "$(jq -r .sha256 update.json)  Analyzer.exe" | sha256sum --check
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/download.index"
+          git read-tree --empty
+          git read-tree --prefix=src/ HEAD
+          sed 's#](docs/#](#g' README.md > docs/README.md
+          git add -f -- Analyzer.exe docs/README.md docs/adventure.png docs/battle.png
+          parents=()
+          if git ls-remote --exit-code origin refs/heads/download > /dev/null; then
+            git fetch --depth=1 origin refs/heads/download
+            parents=(-p "$(git rev-parse FETCH_HEAD)")
+          fi
+          commit=$(git commit-tree "$(git write-tree)" "${parents[@]}" -m "OldenEraAnalyzer $OE_RELEASE_TAG")
+          git push origin "$commit:refs/heads/download"

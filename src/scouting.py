@@ -1,0 +1,660 @@
+from app_paths import DATA, APP
+"""View recorded local adventure samples, with per-hero turn summaries."""
+import json, tkinter as tk
+from collections import Counter, defaultdict
+from pathlib import Path
+from tkinter import ttk
+from tkinter.font import Font
+from replay import labels
+from artifact_effects import artifact_effect
+from scout_journal import decode,apply_guards
+
+ROOT=DATA/'outputs'/'scouting'
+RES=dict(gold='Золото',wood='Дерево',ore='Руда',mercury='Ртуть',
+         crystals='Кристаллы',gemstones='Самоцветы',dust='Пыль')
+BG,PANEL,INK,GOLD,TEAL,DIM='#0c131d','#141f2d','#edf3fa','#f6c56a','#69d9d4','#a0b2c7'
+
+def describe(items,names):
+    return ', '.join(f'{names.get(k+"_name",names.get(k,k))} ×{v}' for k,v in items.items() if v) or '—'
+
+def delta(a,b):
+    result=Counter(b)
+    result.subtract(a)
+    return result
+
+def settled(records):
+    """Wait for both sides of an army edit across adjacent memory reads."""
+    for i,row in enumerate(records):
+        armies={}
+        for j in range(i+1,min(i+12,len(records))):
+            nxt=records[j]
+            if (nxt['time']-row['time']>.045 or nxt['day']!=row['day']
+                    or nxt['battle'] or row['battle'] or nxt['heroes'].keys()!=row['heroes'].keys()
+                    or nxt['res']!=row['res'] or any(nxt['heroes'][k]['node']!=h['node']
+                                                      for k,h in row['heroes'].items())):
+                break
+            armies=nxt['heroes']
+        yield dict(row,heroes=armies) if armies else row
+
+def turn(records,day):
+    zone=set(records[0]['zone'])
+    seen=set(records[0]['new'])
+    fresh=set()
+    stats={}
+    log=defaultdict(list)
+    totals=Counter()
+    unknown=Counter()
+    prev=None
+    recent=None
+    today=[]
+    for row in records:
+        if row['day']>day:break
+        if row['day']<day:seen.update(row['new'])
+        else:today.append(row)
+    for row in settled(today):
+        heroes=row['heroes']
+        if prev:fresh.update(set(row['new']) & zone)
+        seen.update(row['new'])
+        moved=[]
+        armies={}
+        for k,h in heroes.items():
+            if k not in stats:
+                stats[k]=dict(route=[],gain=Counter(),lost=Counter(),upgrades=Counter(),
+                              exchanges=defaultdict(Counter),res=Counter(),mp=0,xp=0)
+            st=stats[k]
+            if st.get('hero')==h:continue
+            st['hero']=h
+            if not st['route'] or st['route'][-1]!=h['node']:st['route'].append(h['node'])
+            if not prev:continue
+            if k not in prev['heroes']:
+                log[k].append('Герой появился · '+describe(h['army'],labels()))
+                continue
+            old=prev['heroes'][k]
+            if h['node']!=old['node'] or h['mp']<old['mp']:moved.append(k)
+            st['mp']+=max(0,old['mp']-h['mp'])
+            st['xp']+=h['xp']-old['xp']
+            if old['army']!=h['army']:armies[k]=delta(old['army'],h['army'])
+        if prev:
+            resources=+delta(prev['res'],row['res'])
+            totals.update(resources)
+            if moved:
+                recent=(moved[0],row['time']) if len(moved)==1 else None
+            if row['battle'] or prev['battle'] or (not moved and recent and row['active']!=recent[0]):recent=None
+            if recent and (moved or (row['active']==recent[0] and row['time']-recent[1]<=1.5)):
+                stats[recent[0]]['res'].update(resources)
+            else:unknown.update(resources)
+            for k,change in armies.items():
+                for unit,n in list(change.items()):
+                    if n>=0:continue
+                    for other,plus in armies.items():
+                        amount=min(-change[unit],plus[unit])
+                        if amount<=0:continue
+                        text=describe({unit:amount},labels())
+                        def who(i):
+                            sid=heroes[i]['sid']
+                            return labels().get(sid,sid)
+                        if prev['battle'] or row['battle']:continue
+                        stats[k]['exchanges'][who(other)][unit]-=amount
+                        stats[other]['exchanges'][who(k)][unit]+=amount
+                        log[k].append(f'Передал → {who(other)} · {text}')
+                        log[other].append(f'Получил ← {who(k)} · {text}')
+                        change[unit]+=amount
+                        plus[unit]-=amount
+            for k,change in armies.items():
+                for unit,n in list(change.items()):
+                    base=unit.partition('_upg')[0]
+                    if n>0 and base!=unit and change[base]<0:
+                        count=min(n,-change[base])
+                        stats[k]['upgrades'][unit]+=count
+                        change[base]+=count
+                        change[unit]-=count
+                stats[k]['gain'].update(+change)
+                stats[k]['lost'].update(-change)
+        prev=row
+    return stats,log,seen & zone,fresh,totals,unknown
+
+
+from tkinter import messagebox
+from scout_archive import Library
+from scout_icons import Icons
+from factions import FACTIONS
+from scout_map import Map,caption,bounds,FRAMES,category
+from terrain import structures,city_gate,city_slots
+from datetime import datetime
+
+def battle_links(records,day,entries):
+    """Match battle starts to this recording, including multiple fights in one movement."""
+    first=records[0]
+    rows=[r for r in records if r['day']==day]
+    if not rows:return []
+    links=[]
+    for folder,meta in entries:
+        if (str(meta.get('seed'))!=str(first.get('seed')) or meta.get('day')!=day
+                or not meta.get('start')):continue
+        try:stamp=datetime.fromisoformat(meta['start']).timestamp()
+        except (OSError,ValueError,TypeError,OverflowError):continue
+        if not rows[0]['time']<=stamp<=rows[-1]['time']:continue
+        row=next(r for r in reversed(rows) if r['time']<=stamp)
+        sid=row['heroes'].get(row['active'],{}).get('sid','')
+        links.append((stamp,folder,labels().get(sid,sid)))
+    return sorted(links)
+
+def movements(records,day):
+    """Contiguous movement by one hero, including the rewards before the next departure."""
+    runs=[]
+    prev=None
+    for i,r in enumerate(records):
+        if r['day']!=day:continue
+        if prev:
+            for k,h in r['heroes'].items():
+                old=prev['heroes'].get(k)
+                if not old or old['node']==h['node']:continue
+                if not runs or runs[-1]['hero']!=k:
+                    if runs:runs[-1]['end']=i
+                    runs.append(dict(hero=k,start=i,end=i+1,path=[old['node']]))
+                runs[-1]['path'].append(h['node'])
+        if runs:runs[-1]['end']=i+1
+        prev=r
+    return runs
+
+def label(parent,text='',fg=INK,size=10,bold=False,**kw):
+    return tk.Label(parent,bg=parent['bg'],fg=fg,text=text,font=('Segoe UI',size,'bold' if bold else 'normal'),**kw)
+
+def button(parent,text,fn,fg=INK):
+    return tk.Button(parent,text=text,command=fn,bg='#213449',fg=fg,activebackground='#32526a',
+                     activeforeground=INK,relief='flat',bd=0,padx=10,pady=6,font=('Segoe UI',10,'bold'),cursor='hand2')
+
+class Scouting:
+    def __init__(self,parent,sidebar=None):
+        self.parent=parent
+        self.shared=sidebar
+        self.icons=Icons(parent)
+        self.emblems={key:self.icons.get('emblem_'+key,30) for key in FACTIONS}
+        self.library=Library(ROOT)
+        self.records=[]
+        self.path=self.day=self.key=self.stamp=None
+        self.paths=[]
+        self.catalog=[]
+        self.active_path=None
+        self.timer=None
+        self.full=False
+        self.show_blocks=True
+        self.show_guards=True
+        self.zoom=1
+        self.overview=True
+        self.stage=0
+        self.runs=[]
+        self.mapstamp=None
+        self.cache={}
+        self.nodes={}
+        self.battles=[]
+        self.open_battle=None
+        top=tk.Frame(parent,bg=BG)
+        top.pack(fill='x',padx=16,pady=8)
+        label(top,'◆   РАЗБЕЖКА',GOLD,14,True).pack(side='left')
+        self.info=label(top,'',DIM)
+        self.info.pack(side='left',padx=18)
+        self.status=label(top,'',TEAL)
+        self.status.pack(side='right')
+        left=sidebar if sidebar is not None else tk.Frame(parent,bg=PANEL,width=250)
+        if sidebar is None:left.pack(side='left',fill='y',padx=(12,0),pady=(0,12))
+        left.pack_propagate(False)
+        label(left,'ПРОХОЖДЕНИЯ',DIM,10,True).pack(anchor='w',padx=12,pady=12)
+        trash=tk.Frame(left,bg=PANEL)
+        trash.pack(side='bottom',fill='x',padx=8,pady=8)
+        self.remove_button=button(trash,'Удалить',self.delete,'#f8a69e')
+        self.remove_button.pack(side='left')
+        self.trash_button=button(trash,'Корзина  ▾',self.restore_menu)
+        self.trash_button.pack(side='right')
+        self.tree=ttk.Treeview(left,show='tree',selectmode='browse')
+        self.tree.column('#0',width=225,minwidth=150)
+        self.game_font=Font(root=self.tree,family='Segoe UI',size=9,weight='bold')
+        self.tree.tag_configure('game',foreground=GOLD,font=self.game_font)
+        self.tree.tag_configure('run',foreground=DIM)
+        scroll=ttk.Scrollbar(left,command=self.tree.yview)
+        scroll.pack(side='right',fill='y')
+        self.tree.config(yscrollcommand=scroll.set)
+        self.tree.pack(fill='both',expand=True)
+        self.tree.bind('<<TreeviewSelect>>',self.choose)
+        self.tree.bind('<Delete>',self.delete)
+        self.days=ttk.Combobox(parent,state='readonly')
+        self.body=parent=tk.Frame(parent,bg=BG)
+        parent.pack(fill='both',expand=True)
+        right=tk.Frame(parent,bg=PANEL,width=305)
+        right.pack(side='right',fill='y',padx=(0,12),pady=(0,12))
+        right.pack_propagate(False)
+        self.hero=label(right,'Герои',GOLD,14,True,anchor='w',compound='left')
+        self.hero.pack(fill='x',padx=12,pady=(10,3))
+        self.metrics=label(right,'',TEAL,10,True)
+        self.metrics.pack(anchor='w',padx=12,pady=(0,10))
+        self.links=tk.Frame(right,bg=PANEL)
+        self.links.pack(fill='x',padx=10)
+        self.list=ttk.Treeview(right,show='tree',selectmode='browse',height=5)
+        self.list.column('#0',width=245,minwidth=150)
+        self.list.pack(fill='x',padx=10)
+        self.list.bind('<<TreeviewSelect>>',self.select_hero)
+        box=tk.Frame(right,bg=PANEL)
+        box.pack(fill='both',expand=True,pady=(6,0))
+        scroll=ttk.Scrollbar(box)
+        scroll.pack(side='right',fill='y')
+        self.detail=tk.Text(box,bg=PANEL,fg=INK,wrap='word',font=('Segoe UI',10),padx=12,pady=6,
+                            highlightthickness=0,bd=0,state='disabled',yscrollcommand=scroll.set)
+        scroll.config(command=self.detail.yview)
+        self.detail.pack(fill='both',expand=True)
+        self.detail.tag_configure('head',foreground=TEAL,font=('Segoe UI',10,'bold'),spacing1=5,spacing3=3)
+        self.detail.tag_configure('note',foreground=DIM,font=('Segoe UI',9))
+        middle=tk.Frame(parent,bg=PANEL)
+        middle.pack(fill='both',expand=True,padx=10,pady=(0,12))
+        bar=tk.Frame(middle,bg=PANEL)
+        bar.pack(fill='x',padx=9,pady=7)
+        self.progress=label(bar,'Выберите запись',INK,11,True)
+        self.progress.pack(side='left')
+        for title,fn in [('+',lambda:self.magnify(1)),('−',lambda:self.magnify(-1)),('Респ',self.toggle_map)]:
+            b=button(bar,title,fn)
+            b.pack(side='right',padx=2)
+            if title=='Респ':self.scope=b
+        self.barriers=button(bar,'▲ Преграды',self.toggle_blocks,'#edc69c')
+        self.barriers.pack(side='right',padx=2)
+        self.guard_button=button(bar,'⚔ Охрана',self.toggle_guards,'#ff9986')
+        self.guard_button.pack(side='right',padx=2)
+        controls=tk.Frame(middle,bg=PANEL)
+        controls.pack(side='bottom',fill='x',padx=8,pady=8)
+        for txt,fn in [('Начало',lambda:self.go(0)),('◀',lambda:self.step(-1)),('Пуск',self.toggle),('▶',lambda:self.step(1)),('Весь ход',self.summary)]:
+            b=button(controls,txt,fn,GOLD if txt=='Пуск' else INK)
+            b.pack(side='left',padx=2)
+            if txt=='Пуск':self.play=b
+        self.scale=ttk.Scale(controls,from_=0,to=1,command=self.scrub)
+        self.scale.pack(fill='x',expand=True,side='left',padx=(10,4))
+        legend=tk.Frame(middle,bg=PANEL)
+        legend.pack(side='bottom',pady=(4,0))
+        for txt,(color,sid) in FRAMES.items():
+            icon=self.icons.get(sid,22,'tile',color)
+            label(legend,' '+txt,color,9,image=icon or '',compound='left').pack(side='left',padx=4)
+        self.canvas=Map(middle)
+        self.canvas.pack(fill='both',expand=True,padx=8)
+        self.canvas.bind('<Configure>',lambda e:self.draw())
+        self.canvas.bind('<MouseWheel>',lambda e:self.step(1 if e.delta<0 else -1))
+
+    def refresh(self,force=False):
+        paths=sorted(ROOT.glob('*.jsonl'),key=lambda p:p.stem,reverse=True)
+        self.paths=paths
+        catalog=self.library.update(paths)
+        changed=catalog!=self.catalog
+        old=self.catalog
+        self.catalog=catalog
+        if self.shared is not None:
+            self.on_catalog(changed or force)
+            return
+        if changed:self.rebuild()
+        if not catalog:
+            self.stop()
+            self.path=self.day=None
+            self.records=[]
+            self.runs=[]
+            self.clear_links()
+            self.list.delete(*self.list.get_children())
+            self.canvas.delete('all')
+            self.progress.config(text='Нет записей')
+            self.info.config(text='Откройте локальную партию для записи')
+            self.hero.config(text='Герои',image='')
+            self.metrics.config(text='')
+            self.detail.config(state='normal')
+            self.detail.delete('1.0','end')
+            self.detail.config(state='disabled')
+            return
+        available={p:days for p,_,_,days in catalog}
+        path=self.path
+        if (path not in available or self.day not in available[path] or
+            (old and path==old[0][0] and path!=catalog[0][0] and self.overview)):
+            path=catalog[0][0]
+        stat=path.stat()
+        if (self.stamp!=(path,stat.st_size,stat.st_mtime_ns) or self.day not in available[path]
+                or self.mapstamp!=self.atlas_stamp(path) or changed):
+            self.load(path)
+
+    def rebuild(self):
+        tree=self.tree
+        tree.delete(*tree.get_children())
+        self.nodes={}
+        self.leaves={}
+        self.groups=games={}
+        for p,game,stamp,days in self.catalog:
+            if game not in games:
+                title,seed=game
+                title='JC' if title=='Jebus Cross' else title
+                faction,hero=self.library.game_info(game,getattr(self,'entries',[]))
+                name=labels().get(faction+'_name',faction) if faction else '—'
+                parts=[title,name]
+                if hero and hero in labels():
+                    if self.game_font.measure(' · '.join([title,name,labels()[hero],seed[-5:]]))<=168:
+                        parts.append(labels()[hero])
+                parts.append(seed[-5:])
+                g=tree.insert('','end',image=self.emblems.get(faction) or '',text=' '+' · '.join(parts),open=True,tags=('game',))
+                games[game]=g
+                self.nodes[g]=[]
+            group=games[game]
+            title=stamp+('  ✓' if p.stem.endswith('checked') else '')
+            row=tree.insert(group,'end',text=title,open=True,tags=('run',))
+            self.nodes[row]=[]
+            for n in days:
+                leaf=tree.insert(row,'end',text=f'День {n}',open=True,tags=('day',))
+                self.nodes[leaf]=[(p,n)]
+                self.nodes[group].append((p,n))
+                self.nodes[row].append((p,n))
+                self.leaves[p,n]=leaf
+
+    def choose(self,event=None):
+        sel=self.tree.selection()
+        if not sel or sel[0] not in self.nodes:return
+        p,n=self.nodes[sel[0]][0]
+        if (p,n)!=(self.path,self.day):
+            self.load(p,n,select=False)
+
+    def delete(self,event=None):
+        sel=self.tree.selection()
+        if not sel or sel[0] not in self.nodes:return
+        rows=self.nodes[sel[0]]
+        if any(p==self.active_path and n==max(self.library.index[p]['days']) for p,n in rows):
+            messagebox.showinfo('Разбежка','Идёт запись этого дня. Сначала остановите запись.',parent=self.parent)
+            return
+        title=self.tree.item(sel[0],'text')
+        if not messagebox.askyesno('Удалить разбежку?',f'{title} · дней в корзину: {len(rows)}\n\nЗаписи боёв и сохранения игры останутся на месте.',parent=self.parent,default='no'):return
+        p,n=rows[0]
+        self.library.discard(self.library.index[p]['time']+' · '+title,rows)
+        self.refresh()
+
+    def restore_menu(self):
+        menu=tk.Menu(self.parent,tearoff=False,bg=PANEL,fg=INK)
+        def restore(i):
+            self.library.restore(i)
+            self.refresh()
+        for i,item in reversed(list(enumerate(self.library.trash))):
+            menu.add_command(label=item['title'],command=lambda i=i:restore(i))
+        if not self.library.trash:menu.add_command(label='Корзина пуста',state='disabled')
+        try:menu.tk_popup(*self.parent.winfo_pointerxy())
+        finally:menu.destroy()
+
+    def atlas_stamp(self,p):
+        try:return p.with_suffix('.map.json').stat().st_mtime_ns
+        except FileNotFoundError:return None
+
+    def load(self,path,day=None,select=True,keep=False):
+        stat=path.stat()
+        same=path==self.path and self.records and self.inode==stat.st_ino and stat.st_size>=self.stamp[1]
+        follow=not same or self.day==self.records[-1]['day'] and self.overview
+        old_day=self.day
+        if not same or (stat.st_size==self.stamp[1] and stat.st_mtime_ns!=self.stamp[2]):
+            self.records=[]
+            self.offset=0
+            self.recorded_guards=None
+            self.active_guards={}
+            self.cache.clear()
+            self.canvas.backgrounds.clear()
+            self.canvas.pixels=0
+            same=False
+        with path.open('rb') as f:
+            f.seek(self.offset)
+            for raw in f:
+                if not raw.endswith(b'\n'):break
+                data=json.loads(raw)
+                if 'guards' in data:
+                    if self.recorded_guards is None:self.recorded_guards=[]
+                    apply_guards(self.recorded_guards,self.active_guards,data)
+                else:self.records.append(decode(data,self.records[-1] if self.records else None))
+                self.offset+=len(raw)
+        if not self.records:return
+        self.inode=stat.st_ino
+        self.stamp=path,stat.st_size,stat.st_mtime_ns
+        self.path=path
+        self.zone=set(self.records[0]['zone'])
+        self.mapstamp=self.atlas_stamp(path)
+        atlas=json.loads(path.with_suffix('.map.json').read_bytes()) if self.mapstamp else {}
+        self.objects=atlas.get('objects',[])
+        self.guard_log=self.recorded_guards if self.recorded_guards is not None else atlas.get('guards')
+        # A session already running before range recording can have a supplement.
+        supplement=path.with_suffix('.ranges.json')
+        if self.guard_log and supplement.exists():
+            bands=json.loads(supplement.read_bytes())
+            for g in self.guard_log:
+                g.setdefault('ranges',bands.get(str(g['start'])+'@'+str(g['node']),{}))
+        self.roads=set(atlas.get('roads',[]))
+        self.terrain=set(atlas.get('blocked',[]))
+        self.partial_terrain='blocked' not in atlas
+        self.partial=atlas.get('partial',False)
+        self.numbers=next(days for p,_,_,days in self.catalog if p==path)
+        self.days.config(values=[f'День {n}' for n in self.numbers])
+        current=day if day is not None else self.numbers[-1] if follow or old_day not in self.numbers else old_day
+        self.days.current(self.numbers.index(current))
+        self.select_day(keep=bool(same and (keep or day is None) and old_day==current),select=select)
+
+    def select_day(self,keep=False,select=True):
+        self.day=self.numbers[self.days.current()]
+        if select:
+            leaf=self.leaves[self.path,self.day]
+            if self.tree.selection()!=(leaf,):
+                self.tree.selection_set(leaf)
+                self.tree.focus(leaf)
+                self.tree.see(leaf)
+        self.runs=movements(self.records,self.day)
+        self.battles=battle_links(self.records,self.day,getattr(self,'entries',[]))
+        w=self.records[0]['w']
+        self.zone_frame=bounds(self.zone,w)
+        # Size the viewport once for the day; only the fog changes during playback.
+        explored={n for r in self.records if r['day']<=self.day for n in r['new'] if n in self.zone}
+        self.day_frame=bounds(explored or self.zone,w)
+        self.cache.clear()
+        if not keep:
+            self.stop()
+            self.overview=True
+            self.key=None
+            self.zoom=1
+        self.scale.config(to=max(1,len(self.runs)))
+        self.show(len(self.runs) if self.overview else min(self.stage,len(self.runs)))
+    def stop(self):
+        if self.timer:self.parent.after_cancel(self.timer)
+        self.timer=None
+        self.play.config(text='Пуск')
+
+    def toggle(self):
+        if self.timer:self.stop();return
+        if not self.runs:return
+        if self.overview or self.stage>=len(self.runs):self.go(0)
+        self.play.config(text='Пауза')
+        self.advance()
+
+    def advance(self):
+        self.timer=None
+        if self.stage<len(self.runs):
+            self.show(self.stage+1)
+        if self.stage>=len(self.runs):self.stop()
+        else:self.timer=self.parent.after(1800,self.advance)
+
+    def scrub(self,x):
+        if self.runs and round(float(x))!=self.stage:self.go(round(float(x)))
+
+    def step(self,d):
+        self.go((0 if d>0 else len(self.runs)+1)+d if self.overview else self.stage+d)
+
+    def go(self,i):
+        if not self.records:return
+        self.stop()
+        self.overview=False
+        self.show(max(0,min(i,len(self.runs))))
+
+    def summary(self):
+        if not self.records:return
+        self.stop()
+        self.overview=True
+        self.show(len(self.runs))
+
+    def show(self,i):
+        self.stage=i
+        self.scale.set(i)
+        run=self.runs[i-1] if i and not self.overview else None
+        start=next(j for j,r in enumerate(self.records) if r['day']==self.day)
+        stop=next((j for j in range(start,len(self.records)) if self.records[j]['day']!=self.day),len(self.records))
+        end=stop if self.overview else run['end'] if run else start+1
+        left=run['start'] if run else start
+        if end not in self.cache:
+            if len(self.cache)>=16:self.cache.pop(next(iter(self.cache)))
+            self.cache[end]=turn(self.records[:end],self.day)
+        self.stats,self.log,self.seen,self.fresh,total,unknown=self.cache[end]
+        self.keys=list(self.stats)
+        self.segment=run['path'] if run else []
+        self.new_cells=(set().union(*(set(r['new']) for r in self.records[left:end])) & self.zone
+                        if run else self.fresh)
+        if not i and not self.overview:self.new_cells=set()
+        stamp=self.records[end-1]['time']
+        since=self.records[left]['time']
+        self.visible=[o for o in self.objects if o[0] in self.seen and (o[3] is None or o[3]>=since)]
+        self.until=stamp
+        self.guards={g['node']:g for g in self.guard_log or ()
+                     if g['node'] in self.seen and g['start']<=stamp
+                     and (g.get('end') is None or g['end']>stamp)}
+        self.guard_button.config(text='⚔ '+str(len(self.guards)) if self.guard_log is not None else '⚔ —',
+                                 state='normal' if self.guard_log is not None else 'disabled')
+        standing=[o for o in self.visible if o[3] is None or o[3]>stamp]
+        buildings=structures(standing,self.records[0]['w'],self.records[0]['h']) if standing else set()
+        visited={h['node'] for row in self.records[:end] for h in row['heroes'].values()}
+        self.city_slots={}
+        for node,sid,_,_ in standing:
+            if not sid.endswith('_city'):continue
+            gate=city_gate(node,self.records[0]['w'],self.roads,visited)
+            if gate is not None:
+                self.city_slots[node]=(gate,*city_slots(self.records,end,gate))
+                buildings.add(node-2*self.records[0]['w']+(2 if gate==node-2*self.records[0]['w'] else 0))
+        self.blocked=((self.terrain|buildings)&self.seen)-self.roads-visited
+        self.show_links(since,stamp)
+        self.discovered=[o for o in self.objects if o[0] in self.new_cells]
+        self.total=total
+        self.unknown=unknown
+        self.key=run['hero'] if run else self.key if self.key in self.keys else next(iter(self.keys),None)
+        self.list.delete(*self.list.get_children())
+        for n,k in enumerate(self.keys):
+            st=self.stats[k]
+            sid=st['hero']['sid']
+            self.list.insert('','end',iid=k,image=self.icons.get(sid,27,'portrait') or '',
+                             text=f"  {n+1}   {labels().get(sid,sid)}   ·   {st['mp']} ОД")
+        if self.key:
+            self.list.selection_set(self.key)
+            self.list.see(self.key)
+        desc='Весь ход' if self.overview else f'Этап {i} / {len(self.runs)}' if i else 'Начало хода'
+        self.progress.config(text=f'{desc}   ·   +{len(self.new_cells)} клеток')
+        self.info.config(text=f"{self.records[0]['title']}   /   День {self.day}    ·    Разведано {len(self.seen)} из {len(self.zone)}  ({len(self.seen)/max(1,len(self.zone)):.1%})")
+        self.show_detail()
+
+    def clear_links(self):
+        for item in self.links.winfo_children():item.destroy()
+
+    def show_links(self,since,until):
+        self.clear_links()
+        if not self.open_battle:return
+        for stamp,path,hero in self.battles:
+            if not since<=stamp<=until:continue
+            title=datetime.fromtimestamp(stamp).strftime('%H:%M:%S')
+            link=button(self.links,f'⚔  {title}   {hero}   →',lambda p=path:self.open_battle(p),GOLD)
+            link.config(anchor='w',pady=3)
+            link.pack(fill='x',pady=(0,4))
+
+    def select_hero(self,event=None):
+        sel=self.list.selection()
+        if not sel:return
+        k=sel[0]
+        if k==self.key:return
+        if not self.overview:
+            step=next((j for j,r in enumerate(self.runs,1) if r['hero']==k),None)
+            if step:self.go(step);return
+            self.summary()
+        self.key=k
+        self.show_detail()
+
+    def show_detail(self):
+        t=self.detail
+        t.config(state='normal')
+        t.delete('1.0','end')
+        def block(title,text):
+            if not text or text=='—':return
+            t.insert('end',title+'\n','head')
+            t.insert('end',text+'\n\n')
+        def chips(title,values):
+            if not values:return
+            t.insert('end',title+'\n','head')
+            for name,amount in values.items():
+                icon=self.icons.get('resource_'+name,23)
+                if icon:t.image_create('end',image=icon,align='center')
+                else:t.insert('end',RES.get(name,name))
+                t.insert('end',f' {amount:,}    '.replace(',',' '))
+            t.insert('end','\n\n')
+        if self.key:
+            st=self.stats[self.key]
+            h=st['hero']
+            self.hero.config(text='  '+labels().get(h['sid'],h['sid']),image=self.icons.get(h['sid'],38,'portrait',GOLD) or '')
+            self.metrics.config(text=f"{st['mp']} ОД за день   ·   Осталось {h['mp']}   ·   {h['xp']} опыта")
+            if st['res']:chips('Собрано за день · оценка',st['res'])
+            else:block('Собрано за день · оценка','Нет отмеченных наград')
+        else:
+            self.hero.config(text='Нет героев',image='')
+            self.metrics.config(text='')
+        if not self.mapstamp:
+            t.insert('end','В записи пока нет координат объектов.\n\n','note')
+        else:
+            finds=self.discovered if self.overview or self.stage else self.visible
+            resources=Counter()
+            sites=Counter()
+            for n,sid,count,_ in finds:
+                if sid.startswith('resource_') and count:resources[sid[9:]]+=count
+                else:sites[sid]+=1
+            t.insert('end',('Открыто на карте' if self.overview or self.stage else 'Видно на старте')+'\n','head')
+            for sid,amount in sorted(sites.most_common(),key=lambda entry:category(entry[0]) not in FRAMES):
+                icon=self.icons.get(sid,24,'tile')
+                if icon:t.image_create('end',image=icon,align='center',pady=2)
+                t.insert('end','  '+caption(sid)+(f'  ×{amount}' if amount>1 else '')+'\n')
+                if category(sid)=='Артефакт':
+                    t.insert('end',artifact_effect(sid)+'\n\n','note')
+            chips('Ресурсы на карте',resources)
+            if not finds:t.insert('end','Новых объектов нет\n')
+            if self.partial:t.insert('end','Карта восстановлена частично. Ранее собранные объекты могут отсутствовать.\n\n','note')
+        if self.key:
+            balance=[]
+            for name,change in st['exchanges'].items():
+                if +change:balance.append(f'← {name} · {describe(+change,labels())}')
+                if -change:balance.append(f'→ {name} · {describe(-change,labels())}')
+            block('Передачи · оценка','\n'.join(balance))
+            for title,field in [('Пополнение','gain'),('Улучшено','upgrades'),('Убыло','lost')]:
+                block(title,describe(st[field],labels()))
+            block('Армия',describe(h['army'],labels()))
+            block('История обменов','\n'.join(self.log[self.key]))
+        block('Все герои · прирост',describe(self.total,RES))
+        block('Без привязки',describe(self.unknown,RES))
+        if self.guard_log is None:t.insert('end','В записи нет данных об охране.\n','note')
+        else:t.insert('end','⚔ Наведи на мечи, чтобы увидеть состав охраны и примерную зону контроля.\n','note')
+        if self.partial_terrain:t.insert('end','В старой записи отмечены только занятые зданиями клетки.\n\n','note')
+        t.insert('end','В городе два места. Позиции героев у ворот и внутри оценены по порядку прибытия. Тёмные контуры — преграды. Пунктир — пропущенные позиции. Наведи курсор на знак для подробностей. Колесо мыши переключает этапы. Перетаскивание двигает карту.','note')
+        t.config(state='disabled')
+        t.yview_moveto(0)
+        self.draw()
+
+    def toggle_guards(self):
+        self.show_guards=not self.show_guards
+        self.guard_button.config(fg='#ff9986' if self.show_guards else DIM)
+        self.draw()
+
+    def toggle_blocks(self):
+        self.show_blocks=not self.show_blocks
+        self.barriers.config(text='▲ Преграды' if self.show_blocks else '△ Преграды',
+                             fg='#edc69c' if self.show_blocks else DIM)
+        self.draw()
+
+    def toggle_map(self):
+        self.full=not self.full
+        self.scope.config(text='Разведка' if self.full else 'Респ')
+        self.zoom=1
+        self.draw()
+
+    def magnify(self,d):
+        self.zoom=max(1,min(3,self.zoom+d))
+        self.draw()
+
+    def draw(self):
+        self.canvas.paint(self)
+
