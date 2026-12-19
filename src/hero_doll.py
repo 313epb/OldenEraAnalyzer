@@ -58,6 +58,20 @@ def skill_rows(skills):
     return rows
 
 
+def framed(host,bg=BASE):
+    rim=tk.Canvas(host,bg=bg,highlightthickness=0,bd=0,width=1,height=1)
+    def paint(event):
+        w,h=event.width-1,event.height-1
+        rim.delete('trim')
+        rim.create_rectangle(2,2,w-2,h-2,outline='#416077',tags='trim')
+        for x,dx in ((2,1),(w-2,-1)):
+            for y,dy in ((2,1),(h-2,-1)):
+                rim.create_line(x+16*dx,y,x+5*dx,y,x,y+5*dy,x,y+16*dy,fill='#cf9e57',tags='trim')
+                rim.create_rectangle(x-1,y-1,x+1,y+1,outline=GOLD,tags='trim')
+    rim.bind('<Configure>',paint)
+    return rim
+
+
 def control_icon(parent,book):
     from scout_icons import Image,ImageTk,ImageDraw
     im=Image.new('RGBA',(96,96))
@@ -128,13 +142,15 @@ class SpellBook:
             self.title.pack(side='left')
             self.note=tk.Label(w,bg=BASE,fg=DIM,font=('Segoe UI',9),wraplength=310)
             self.note.pack(side='bottom',pady=5)
-            self.tabs=ttk.Notebook(w)
-            self.tabs.pack(fill='both',expand=True,padx=10)
+            rim=framed(w)
+            rim.pack(fill='both',expand=True,padx=8)
+            self.tabs=ttk.Notebook(rim)
+            self.tabs.pack(fill='both',expand=True,padx=6,pady=6)
             self.rows=[]
             for title in ('Походные','Боевые'):
                 frame=tk.Frame(self.tabs,bg=BASE)
                 self.tabs.add(frame,text=title)
-                tree=ttk.Treeview(frame,show='tree',columns=('level',),selectmode='none')
+                tree=ttk.Treeview(frame,style='Inset.Treeview',show='tree',columns=('level',),selectmode='none')
                 tree.column('#0',width=225,minwidth=130)
                 tree.column('level',width=68,stretch=False,anchor='center')
                 bar=ttk.Scrollbar(frame,command=tree.yview)
@@ -265,7 +281,7 @@ class Doll:
             px=self.x-root.winfo_rootx()
             py=self.y-root.winfo_rooty()
             space=root.winfo_width()-px
-            embedded=(max(px,space)>=width+22 and root.winfo_height()>=height+4)
+            embedded=(max(px,space)>=width+32 and root.winfo_height()>=height+14)
         else:embedded=False
         if embedded:
             win=self.win=tk.Frame(root,bg=BASE)
@@ -281,16 +297,18 @@ class Doll:
             win.transient(root)
 
         viewport=min(height,root.winfo_screenheight()-70)
-        c=tk.Canvas(win,width=width,height=viewport,bg=BASE,highlightthickness=1,highlightbackground='#537089')
+        rim=framed(win)
+        rim.pack(fill='both',expand=True)
+        c=tk.Canvas(rim,width=width,height=viewport,bg=BASE,highlightthickness=0)
         if viewport<height:
             c.configure(scrollregion=(0,0,width,height),yscrollincrement=16)
             if self.pinned:
-                scroll=ttk.Scrollbar(win,command=c.yview)
-                scroll.pack(side='right',fill='y')
+                scroll=ttk.Scrollbar(rim,command=c.yview)
+                scroll.pack(side='right',fill='y',padx=(0,6),pady=6)
                 c.config(yscrollcommand=scroll.set)
                 c.bind('<MouseWheel>',lambda e:c.yview_scroll(-3 if e.delta>0 else 3,'units'))
             else:c.yview_moveto(1)
-        c.pack()
+        c.pack(padx=6,pady=6)
         def full_name(event,value):
             c.delete('full_name')
             item=c.create_text(0,0,text=value,font=('Segoe UI',-12),width=width-24,anchor='nw',fill=INK,tags='full_name')
@@ -374,20 +392,20 @@ class Doll:
             text(x+29,y-7,title,INK,11,'w',limit=x+129)
             text(x+29,y+7,'× '+str(quantity),TEAL,12,'w',True)
         if embedded:
-            x=px+16 if space>=width+22 else px-width-18
-            y=max(0,min(py-40,root.winfo_height()-height-3))
+            x=px+16 if space>=width+32 else px-width-28
+            y=max(0,min(py-40,root.winfo_height()-height-13))
             win.place(x=x,y=y)
             win.lift()
             return
         if self.pinned:
             x=root.winfo_rootx()+(root.winfo_width()-width)//2
             y=root.winfo_rooty()+(root.winfo_height()-height)//2
-            win.geometry(f'+{max(0,min(x,win.winfo_screenwidth()-width-8))}+{max(0,min(y,win.winfo_screenheight()-height-44))}')
+            win.geometry(f'+{max(0,min(x,win.winfo_screenwidth()-width-18))}+{max(0,min(y,win.winfo_screenheight()-height-44))}')
             win.deiconify()
             win.lift()
             win.focus_set()
             return
-        x=self.x+18 if self.x+width+25<win.winfo_screenwidth() else self.x-width-20
+        x=self.x+18 if self.x+width+35<win.winfo_screenwidth() else self.x-width-30
         y=max(0,min(self.y-40,win.winfo_screenheight()-height-38))
         win.geometry(f'+{max(0,x)}+{y}')
         win.deiconify()

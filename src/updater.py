@@ -147,7 +147,10 @@ class Updates:
         win.resizable(False,False)
         win.configure(bg='#141f2d')
         tk.Label(win,text=TAG+'   →   '+info['tag'],font=('Segoe UI',15,'bold'),bg='#141f2d',fg='#69d9d4').pack(pady=(20,6))
-        label=tk.Label(win,text='Приложение перезапустится. Записи сохранятся.',font=('Segoe UI',10),bg='#141f2d',fg='white')
+        from hero_doll import framed
+        rim=framed(win,'#141f2d')
+        rim.pack(fill='x',padx=10)
+        label=tk.Label(rim,text='Приложение перезапустится. Записи сохранятся.',font=('Segoe UI',10),bg='#141f2d',fg='white')
         label.pack(padx=26,pady=8)
         def dismiss():
             self.busy=False

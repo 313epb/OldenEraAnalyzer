@@ -294,7 +294,8 @@ class HeroCardTests(unittest.TestCase):
         hero={'sid':'hero','army':{'skeleton':25,'flicker':8}}
         with patch.object(hero_doll.threading,'Thread'),patch.object(hero_doll,'labels',return_value={}):
             card.open_snapshot((hero,'1',2,1000,'0'))
-            canvas=card.win.winfo_children()[0]
+            rim=card.win.winfo_children()[0]
+            canvas=next(c for c in rim.winfo_children() if isinstance(c,tk.Canvas))
             text=[canvas.itemcget(i,'text') for i in canvas.find_all() if canvas.type(i)=='text']
             self.assertIn('× 25',text)
             self.assertIn('× 8',text)
