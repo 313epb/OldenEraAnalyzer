@@ -76,6 +76,50 @@ def connect():
     monitor.since=identity[1]/10000000-11644473600-2
     monitor.read()
     session=monitor.session
-    if not session or not session.local or session.loading:
-        raise RuntimeError('Чтение разрешено только в локальной партии')
+    if not session or not session.can_record():
+        raise RuntimeError('Не удалось подтвердить свою сторону')
+    if session.network:
+        if os.getenv('OE_NET_OWNER')!=str(session.side) or os.getenv('OE_NET_SEED')!=session.seed:
+            raise RuntimeError('Изменилась сетевая партия')
+        key=os.getenv('OE_CAPTURE_KEY')
+        if key and (session.active or {}).get('key')!=key:
+            raise RuntimeError('Свой бой не подтверждён')
+    elif os.getenv('OE_NET_OWNER') is not None:
+        raise RuntimeError('Изменился режим игры')
     return identity[0],inspect_game(identity[0],identity,True)
+
+
+# A private Windows job owns only Logger's capture children. Never assign the game
+# or the updater. Windows closes the job even on an abrupt GUI process exit.
+class _JobLimits(c.Structure):
+    _fields_=[('process_time',c.c_int64),('job_time',c.c_int64),('flags',w.DWORD),
+              ('minimum',c.c_size_t),('maximum',c.c_size_t),('processes',w.DWORD),
+              ('affinity',c.c_size_t),('priority',w.DWORD),('scheduling',w.DWORD)]
+
+class _ExtendedLimits(c.Structure):
+    _fields_=[('base',_JobLimits),('io',c.c_uint64*6),('memory',c.c_size_t*4)]
+
+class CaptureJob:
+    def __init__(self):
+        kernel.CreateJobObjectW.restype=w.HANDLE
+        self.handle=w.HANDLE(kernel.CreateJobObjectW(None,None))
+        if not self.handle:raise c.WinError(c.get_last_error())
+        limits=_ExtendedLimits()
+        limits.base.flags=0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not kernel.SetInformationJobObject(self.handle,9,c.byref(limits),c.sizeof(limits)):
+            error=c.WinError(c.get_last_error())
+            self.close()
+            raise error
+
+    def attach(self,proc):
+        if not kernel.AssignProcessToJobObject(self.handle,w.HANDLE(int(proc._handle))):
+            error=c.WinError(c.get_last_error())
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=3)
+                raise error
+
+    def close(self):
+        if self.handle:
+            kernel.CloseHandle(self.handle)
+            self.handle=None

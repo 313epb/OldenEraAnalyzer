@@ -95,7 +95,8 @@ def battle_equipment(info,sid,world=None):
         if (not a.valid(d) or a.game_seed(d)!=str(info['seed'])
                 or a.integer(d+152)!=info['day']):return None
         sides=a.q(d+32)
-        idx=a.integer(sides+16)
+        from fairplay import player_index
+        idx=player_index(sides)
         array=a.q(sides+32)
         if not 0<=idx<a.integer(array+24):return None
         side=a.q(array+32+8*idx)

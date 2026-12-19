@@ -4,6 +4,15 @@ from ctypes import c_void_p as P,c_size_t as S
 k=c.WinDLL('kernel32',use_last_error=True)
 from game_process import connect
 pid,h=connect()
+
+def close_reader():
+ global h
+ if h:
+  k.CloseHandle(h)
+  h=None
+
+import atexit
+atexit.register(close_reader)
 def read(p,n):
  if not 65536<p<2**47 or n>16777216:return b''
  buf=c.create_string_buffer(n)

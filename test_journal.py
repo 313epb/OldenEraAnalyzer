@@ -223,6 +223,13 @@ class LoggerTests(unittest.TestCase):
                             read=lambda p,n:struct.pack('<i',values[p])[:n])
         with patch.dict(sys.modules,oe_log=api):
             self.assertTrue(allowed(100))
+            import fairplay
+            with patch.object(fairplay,'_owner',1),patch.object(fairplay,'_seed','42'),patch.dict(
+                    ptr,{488:1200,1200:4,840:900}),patch.dict(values,{416:1,824:2,732:1,932:1,1216:42}):
+                api.name={1:'Data',2:'StartInfo',3:'Side',4:'GameStartInfo'}.get
+                self.assertTrue(allowed(100))
+                for field,val in [(416,0),(724,2),(732,0),(932,0),(936,1),(1196,1),(1216,43),(520,1)]:
+                    with patch.dict(values,{field:val}):self.assertFalse(allowed(100))
             for field in (416,520,936,1196):
                 with patch.dict(values,{field:1}):
                     self.assertFalse(allowed(100))

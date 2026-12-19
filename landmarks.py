@@ -146,7 +146,8 @@ def track(d,path,state,latest,stop,journal):
         from fairplay import require_play
         from adventure import integer
         require_play(d)
-        side=integer(q(d+32)+16)
+        from fairplay import player_index
+        side=player_index(q(d+32))
         atlas=Atlas(d,state['w'],state['h'],path.parent)
         guards=GuardLog()
         prev=None

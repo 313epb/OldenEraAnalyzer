@@ -92,6 +92,37 @@ showLastDayMode: False
                     s.refresh()
                     self.assertFalse(s.points)
 
+    def test_network_battle_requires_fresh_personal_participation(self):
+        from campaigns import Session
+        from factions import archive_heading
+        for owner in (0,1):
+            s=Session(Path('19.12.26-log.txt'))
+            for line in ('play: Net','title: Jebus Cross',f'mySides: [{owner}]',
+                         'settings: RandomSeed: 432','showLastDayMode: False',
+                         '[GameLoading] All players ready','Start new day: 2'):
+                s.feed(line)
+            self.assertTrue(s.can_record())
+            self.assertEqual(archive_heading(s.recording_title(),'unfrozen','hero',
+                {'unfrozen_name':'Раскол','hero':'Янхей'}),'JC - M - Раскол - Янхей')
+            start='[10:00:02.000][1] [LOG] SPAM ModeBattle.Activate'
+            s.feed(start)
+            self.assertIsNone(s.active)
+            def marker(side,flag=True):
+                return f'[10:00:01.000][1] [LOG] [Battle] Battle simulation imInBattle: {flag}, myWorldSideIndex: {side}, myBattleSideIndex: 1'
+            for line in [marker(1-owner),marker(owner,False)]:
+                s.feed(line)
+                s.feed(start)
+                self.assertIsNone(s.active)
+            s.feed(marker(owner))
+            s.feed(start.replace('10:00:02','10:01:02'))
+            self.assertIsNone(s.active)
+            s.feed(marker(owner))
+            s.feed(start)
+            self.assertEqual((s.active['owner'],s.active['battle_side']),(owner,1))
+            s.feed('[10:02:00.000] ModeBattle.OnEnd')
+            s.feed(start)
+            self.assertIsNone(s.active)
+
     def test_multiple_log_updates_keep_same_session(self):
         spec=importlib.util.spec_from_file_location('capture_test',Path(__file__).with_name('direct.py'))
         recorder=importlib.util.module_from_spec(spec)

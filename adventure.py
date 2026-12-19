@@ -6,6 +6,7 @@ from scout_journal import Journal,encode,resume_snapshot
 from pathlib import Path
 from oe_log import read,q,name,meta,regions,pid
 from campaigns import Monitor
+from fairplay import player_index,network_owner
 
 ROOT=DATA/'outputs'/'scouting'
 
@@ -46,7 +47,7 @@ def matches(pattern,blocks):
 def valid(d):
     return (name(q(d))=='Data' and name(q(q(d+32)))=='DataSides'
             and name(q(q(d+40)))=='DataHeroes' and name(q(q(d+184)))=='StartInfo'
-            and integer(q(d+184)+16)==0)
+            and integer(q(d+184)+16)==(1 if network_owner() is not None else 0))
 
 def game_seed(d):
     settings=q(q(d+184)+88)
@@ -56,7 +57,8 @@ def game_seed(d):
 def find(day,seed=None):
     cache=ROOT.parent/'adventure-session.json'
     def current(d):
-        return valid(d) and (not day or integer(d+152)==day) and (not seed or game_seed(d)==seed)
+        from fairplay import allowed
+        return valid(d) and (network_owner() is None or allowed(d)) and (not day or integer(d+152)==day) and (not seed or game_seed(d)==seed)
     try:
         hint=json.loads(cache.read_bytes())
         if hint['pid']==pid and current(hint['address']):return hint['address']
@@ -108,7 +110,7 @@ def snapshot(d):
     require_play(d)
     check(valid(d))
     sides=q(d+32)
-    idx=integer(sides+16)
+    idx=player_index(sides)
     check(0<=idx<integer(q(sides+32)+24))
     side=q(q(sides+32)+32+8*idx)
     check(name(q(side))=='Side')
@@ -124,6 +126,7 @@ def snapshot(d):
     for i in items(q(q(side+112)+16),'i'):
         check(0<=i<len(roster))
         hero=roster[i]
+        if network_owner() is not None:check(integer(hero+20)==idx)
         # Read all fields of a hero together to avoid mixing two moves.
         cls,owner,node,sid,mp,xp,mana,party=struct.unpack('<Q12xii12xQ40xi4xii16xQ',read(hero,128))
         if hero_type is None:
@@ -153,11 +156,15 @@ def capture(resume=None):
     monitor=Monitor()
     monitor.read()
     s=monitor.session
-    if not s or not s.local or not s.day or s.loading:return
+    if not s or not s.can_record():return
+    from fairplay import bind_session
+    bind_session(s)
+    owner=network_owner()
     seed=s.seed
     generation=s.generation
     d=find(s.day,seed)
     from fairplay import require_play
+    if not d and owner is not None:raise SystemExit(24)
     require_play(d)
     path=ROOT/(time.strftime('%Y%m%d-%H%M%S')+f'-{time.time_ns()%1000000000:09}.jsonl')
     latest=[None,{}]
@@ -168,7 +175,7 @@ def capture(resume=None):
     next_check=0
     fast_until=0
     mode='x'
-    if resume and Path(resume).name==resume and resume.endswith('.jsonl'):
+    if owner is None and resume and Path(resume).name==resume and resume.endswith('.jsonl'):
         candidate=ROOT/resume
         try:
             state,mask=snapshot(d)
@@ -184,7 +191,7 @@ def capture(resume=None):
         while True:
             if time.monotonic()>=next_check:
                 monitor.read()
-                if monitor.session!=s or s.loading or not s.local or seed!=s.seed or s.generation!=generation:return
+                if monitor.session!=s or not s.can_record() or (s.side if s.network else None)!=owner or seed!=s.seed or s.generation!=generation:return
                 next_check=time.monotonic()+.35
             try:
                 state,mask=snapshot(d)
@@ -210,7 +217,11 @@ def capture(resume=None):
                 fast_until=time.monotonic()+1.5
                 now=seen if last and mask==last[1] else {i for i,v in enumerate(mask) if v}
                 if seen-now or (last and state['day']<last[0]['day']):return
-                extra={} if last or mode=='a' else dict(zone=zone(d,now),title=s.title,seed=seed,**s.player)
+                extra={}
+                if not last and mode!='a':
+                    extra=dict(zone=zone(d,now) if owner is None else sorted(now),
+                               title=s.recording_title(),seed=seed,**s.player)
+                    if owner is not None:extra.update(multiplayer=True,owner=owner)
                 stamp=time.time()
                 row=dict(**state,**extra,new=sorted(now-seen),time=stamp)
                 event=encode(row,last[0] if last else None)

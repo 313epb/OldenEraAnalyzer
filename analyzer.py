@@ -21,8 +21,9 @@ def game_heading(meta):
         meta={**recorded_players(key.partition('@')[0]).get(key,{}),**meta}
     title='JC' if meta['title']=='Jebus Cross' else meta['title']
     hero=meta.get('heroSid')
-    name=labels().get(hero,hero) if hero else '?'
-    return faction(meta.get('fractionSid')) or hero_faction(hero),f"{title} - {name} - {str(meta['seed'])[-5:]}"
+    from factions import archive_heading
+    fac=faction(meta.get('fractionSid')) or hero_faction(hero)
+    return fac,archive_heading(title,fac,hero,labels())
 
 BG='#0c131d'; PANEL='#141f2d'; TILE='#1d3041'; EDGE='#32495c'
 INK='#edf3fa'; DIM='#a0b2c7'; GOLD='#f6c56a'; BLUE='#69d9d4'; RED='#ff9986'
@@ -43,6 +44,7 @@ class App:
         self.target=None
         self.auto=False
         self.resume_log=None
+        self.points_only=False
         self.monitor=Monitor()
         self.process_key=None
         self.done=set()
@@ -52,6 +54,7 @@ class App:
         self.retry=0
         self.sidebar_map={}
         self.stopping=False
+        self.capture_job=None
         self.auto_open=True
         initial_archive=archive()
         backfill(initial_archive)
@@ -65,7 +68,7 @@ class App:
         self.highlight=None;self.stamp=None;self.known=set()
         w.protocol('WM_DELETE_WINDOW',self.close)
         from scouting import Scouting
-        side=tk.Frame(w,bg=PANEL,width=268)
+        side=tk.Frame(w,bg=PANEL,width=316)
         side.pack(side='left',fill='y',padx=(10,0),pady=8)
         self.selection_key=None
         self.selected_node=None
@@ -954,8 +957,7 @@ class App:
         if self.auto:
             self.auto=False
             self.target=None
-            self.stop_adventure()
-            self.halt()
+            self.shutdown_capture()
             self.follow=False
             self.monitor=Monitor()
             self.status.config(text='Запись выключена')
@@ -966,7 +968,7 @@ class App:
         dialog.title('Выбор процесса Olden Era')
         dialog.transient(self.w)
         dialog.configure(bg=BG)
-        label(dialog,'Выберите игру. В сети записываются только ваши точки из журнала.',INK).pack(padx=18,pady=12)
+        label(dialog,'Выберите игру. В сети записываются свои герои и бои.',INK).pack(padx=18,pady=12)
         body=line(dialog,BG)
         body.pack(fill='x',padx=18)
         def choose(identity):
@@ -1002,6 +1004,44 @@ class App:
         button(dialog,'Обновить',refresh).pack(pady=12)
         refresh()
         dialog.grab_set()
+    def capture_environment(self):
+        env=game_process.environment(self.target)
+        for key in ('OE_NET_OWNER','OE_NET_SEED','OE_CAPTURE_KEY'):env.pop(key,None)
+        session=self.monitor.session
+        if session and session.network:
+            env.update(OE_NET_OWNER=str(session.side),OE_NET_SEED=session.seed)
+        return env
+    def launch_capture(self,*args,**kwargs):
+        if self.capture_job is None:self.capture_job=game_process.CaptureJob()
+        proc=subprocess.Popen(*args,**kwargs)
+        self.capture_job.attach(proc)
+        return proc
+
+    @staticmethod
+    def stop_worker(proc):
+        if proc is None:return
+        try:
+            if proc.poll() is None:
+                proc.terminate()
+                try:proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=2)
+        finally:
+            if proc.stderr:proc.stderr.close()
+
+    def shutdown_capture(self):
+        self.auto=False
+        self.target=None
+        self.follow=False
+        try:
+            if self.capture_job:
+                self.capture_job.close()
+                self.capture_job=None
+        finally:
+            try:self.stop_adventure()
+            finally:self.halt()
+
     def begin(self,info):
         self.known=set(archive())
         self.process_key=info['key']
@@ -1010,23 +1050,19 @@ class App:
         self.follow=True
         self.stop()
         self.status.config(text='Подключение к бою…')
-        env=dict(game_process.environment(self.target),OE_CAPTURE_KEY=info['key'],PYTHONIOENCODING='utf8')
-        self.proc=subprocess.Popen([sys.executable,'-u',str(APP/'direct.py')],cwd=APP,env=env,
+        env=dict(self.capture_environment(),OE_CAPTURE_KEY=info['key'],PYTHONIOENCODING='utf8')
+        self.proc=self.launch_capture([sys.executable,'-u',str(APP/'direct.py')],cwd=APP,env=env,
                stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     def halt(self):
-        if self.proc and self.proc.poll() is None:
-            self.proc.terminate()
-            self.proc.wait(timeout=3)
-        if self.proc and self.proc.stderr:self.proc.stderr.close()
-        self.proc=None
+        proc,self.proc=self.proc,None
+        self.stop_worker(proc)
     def schedule(self):
+        if self.stopping:return
         if getattr(self,'poll_id',None):self.w.after_cancel(self.poll_id)
         self.poll_id=self.w.after(450,self.poll)
     def stop_adventure(self):
-        if self.adventure and self.adventure.poll() is None:
-            self.adventure.terminate()
-            self.adventure.wait(timeout=3)
-        self.adventure=None
+        proc,self.adventure=self.adventure,None
+        self.stop_worker(proc)
 
     def adventure_tick(self):
         now=time.monotonic()
@@ -1036,9 +1072,12 @@ class App:
             self.stop_adventure()
             self.next_scan=0
             self.adventure_generation=generation
+            self.points_only=False
         from fairplay import BLOCKED
         if self.adventure and self.adventure.poll() is not None:
             if self.adventure.returncode==BLOCKED:self.blocked_generation=generation
+            if session and session.network and self.adventure.returncode not in (0,BLOCKED):
+                self.points_only=True
             self.adventure=None
             self.next_scan=now+8
         if self.proc and self.proc.poll()==BLOCKED:
@@ -1051,19 +1090,19 @@ class App:
             self.scouting.active_path=None
             self.follow=False
             return
-        if self.auto and session and session.local and session.day and not session.loading and not session.active and not self.proc and not self.adventure and now>=self.next_scan:
+        if self.auto and session and session.can_record() and not session.active and not self.proc and not self.adventure and not self.points_only and now>=self.next_scan:
             cmd=[sys.executable,str(Path(__file__).with_name('adventure.py'))]
             if self.resume_log:cmd.append(self.resume_log)
-            self.adventure=subprocess.Popen(cmd,env=game_process.environment(self.target),
+            self.adventure=self.launch_capture(cmd,env=self.capture_environment(),
                 creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0),stderr=subprocess.DEVNULL)
             self.resume_log=None
             self.scan_time=time.time()
         net_path=None
-        if self.auto and session and session.network and session.can_log_points():
+        if self.auto and session and session.network and self.points_only and session.can_log_points():
             try:net_path=session.save_points(self.scouting.library.root)
             except (OSError,ValueError):pass
         # The idle archive has no writer. Imports, deletes and restores explicitly refresh it.
-        # Network points are the only writer during a network game.
+        # The fallback writer only changes the archive after a confirmed interaction.
         net_stamp=(net_path,session.written) if net_path else None
         if net_stamp!=getattr(self,'net_stamp',None) or (not net_stamp and (self.auto or self.scouting.active_path)):
             self.scouting.refresh()
@@ -1074,31 +1113,33 @@ class App:
         if self.auto and session and session.network:
             side=f'Моя сторона {session.side+1}' if session.side is not None else 'Своя сторона не определена'
             day=f' · День {session.day}' if session.day else ''
-            state='Запись отключена'
+            state='Подключение' if session.can_record() else 'Запись отключена'
             if net_path:
                 self.scouting.active_path=net_path
-                state=f'Свои точки: {session.written}'
+                state=f'Только точки: {session.written}'
                 if previous!=net_path and self.scouting.overview and net_path in self.scouting.library.index:
                     info=self.scouting.library.index[net_path]
                     key=info['game'],net_path,max(info['days'])
                     if key in self.day_nodes:self.select_context(key)
-            elif session.can_log_points() and not session.points:state='Жду своих взаимодействий'
+            elif self.points_only and session.can_log_points() and not session.points:state='Жду своих взаимодействий'
             text=f'Сеть · {side}{day} · {state}'
             self.status.config(text=text)
         if self.auto and session and session.loading:text='Загрузка карты · запись на паузе'
         if self.adventure:
             paths=self.scouting.paths
             if paths and paths[0].stat().st_mtime>=self.scan_time and paths[0] in self.scouting.library.index:
-                text='● Запись'
+                text='● Запись' if not session.network else f'● Сеть · Сторона {session.side+1} · День {session.day}'
                 self.scouting.active_path=paths[0]
                 if previous!=paths[0] and self.sections.index('current')==0 and self.scouting.overview:
                     info=self.scouting.library.index[paths[0]]
                     key=info['game'],paths[0],max(info['days'])
                     if key in self.day_nodes:self.select_context(key)
             else:text='Подключаюсь к игре…'
+        if session and session.network and self.adventure and not self.proc:self.status.config(text=text)
         self.scouting.status.config(text=text)
 
     def poll(self):
+        if self.stopping:return
         try:
             if self.auto and self.target is not None:
                 try:game_process.verify(self.target)
@@ -1107,10 +1148,16 @@ class App:
                     self.status.config(text='Запись остановлена · выберите процесс заново')
             active=self.monitor.read() if self.auto else None
             session=self.monitor.session
-            if self.auto and (not session or not session.local or session.loading):
+            if self.auto and (not session or not session.can_record()):
                 self.stop_adventure()
                 self.halt()
                 active=None
+                if session and session.loading:
+                    text='Загрузка карты · запись на паузе'
+                    self.status.config(text=text)
+                    self.scouting.status.config(text=text)
+                    self.scouting.active_path=None
+                    return
             self.adventure_tick()
             if self.proc:
                 if not self.watching:
@@ -1145,11 +1192,16 @@ class App:
             (ROOT/'viewer_error.txt').write_text(str(err),encoding='utf8')
         finally:self.schedule()
     def close(self):
-        self.scouting.stop()
-        self.stop_adventure()
-        if getattr(self,'poll_id',None):self.w.after_cancel(self.poll_id)
-        self.stop()
-        self.halt();self.w.destroy()
+        if self.stopping:return
+        self.stopping=True
+        try:
+            self.shutdown_capture()
+        finally:
+            try:
+                if getattr(self,'poll_id',None):self.w.after_cancel(self.poll_id)
+                self.scouting.stop()
+                self.stop()
+            finally:self.w.destroy()
 
 if __name__=='__main__':
     root=tk.Tk()
@@ -1180,6 +1232,7 @@ if __name__=='__main__':
         if app.scouting.catalog:
             path,game,_,days=app.scouting.catalog[0]
             app.select_context((game,path,days[-1]))
-    root.mainloop()
+    try:root.mainloop()
+    finally:app.shutdown_capture()
 
 

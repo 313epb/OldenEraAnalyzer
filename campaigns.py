@@ -18,6 +18,7 @@ class Session:
         self.loading=False
         self.clear()
     def clear(self):
+        self.battle_ticket=None
         self.points=[]
         self.net_mode=self.ready=self.normal=False
         self.pending_point=0
@@ -60,7 +61,8 @@ class Session:
         if line.startswith('title: '):self.title=line[7:].strip() or 'Карта'
         if line.startswith('mySides:'):
             match=re.fullmatch(r'mySides:\s*\[\s*(\d+)\s*\]',line.strip())
-            if self.points and (not match or int(match[1])!=self.side):
+            if self.network and self.side is not None and (not match or int(match[1])!=self.side):
+                self.active=self.battle_ticket=None
                 self.normal=False
                 self.points.clear()
                 self.point_file=None
@@ -87,14 +89,33 @@ class Session:
         if seed:self.seed=seed[1]
         day=re.search(r'Start new day: (\d+)',line)
         if day:self.day=int(day[1])
-        if 'ModeBattle.Activate' in line and self.local and stamp and not self.active:
+        if 'Battle simulation imInBattle:' in line:
+            if self.network:self.active=None
+            self.battle_ticket=None
+            hit=re.search(r'imInBattle: True, myWorldSideIndex: (\d+), myBattleSideIndex: ([01])\s*$',line)
+            if hit and stamp and self.can_log_points() and int(hit[1])==self.side:
+                self.battle_ticket=(self.side,self.day,int(hit[2]),dt.datetime.fromisoformat(self.date.isoformat()+'T'+self.prev))
+        if 'ModeBattle.OnEnd' in line:self.battle_ticket=None
+        if 'ModeBattle.Activate' in line and stamp and not self.active:
             start=self.date.isoformat()+'T'+self.prev
-            self.active=dict(title=self.title,seed=self.seed or self.file.stem,day=self.day,
-                             start=start,key=self.file.name+'@'+start,**self.player)
+            ticket,self.battle_ticket=self.battle_ticket,None
+            extra={}
+            if not self.local:
+                if not (ticket and self.can_log_points() and ticket[:2]==(self.side,self.day)):return
+                if not 0<=(dt.datetime.fromisoformat(start)-ticket[3]).total_seconds()<=30:return
+                extra=dict(owner=self.side,battle_side=ticket[2],multiplayer=True)
+            self.active=dict(title=self.recording_title(),seed=self.seed or self.file.stem,day=self.day,
+                             start=start,key=self.file.name+'@'+start,**self.player,**extra)
             self.history.append(self.active)
         if 'ModeBattle.OnEnd' in line and self.active:
             self.active['end']=self.date.isoformat()+'T'+self.prev
             self.active=None
+    def recording_title(self):
+        return self.title+(' · Сеть' if self.network else '')
+
+    def can_record(self):
+        return bool(not self.loading and self.day and (self.local or self.can_log_points()))
+
     def can_log_points(self):
         return (self.network and self.net_mode and self.normal and self.ready and not self.loading
                 and self.side is not None and self.day and self.seed and not self.local)
@@ -176,7 +197,8 @@ class Session:
                     if b'[GameLoading]' in line or b'[Config] StartInfo:' in line:self.pending_point=0
                     if any(token in line for token in (b'[SessionWorld] Game over',b'[SessionWorld] Game ended',b'[Cheat]')):
                         self.normal=False
-                if not (line.startswith(PREFIXES) or line.startswith(b'showLastDayMode:') or b'ModeBattle.' in line or
+                        self.active=self.battle_ticket=None
+                if not (line.startswith(PREFIXES) or line.startswith(b'showLastDayMode:') or b'ModeBattle.' in line or b'Battle simulation imInBattle:' in line or
                         b'Start new day:' in line or b'RandomSeed:' in line or
                         b'[Config] StartInfo:' in line or b'[GameLoading]' in line):
                     if line.startswith((b'[23:',b'[00:')):

@@ -32,10 +32,13 @@ def add_egg(eggs,t,sides):
   if side in sides and pos and t in items(q(tile+40)):
    eggs.append(dict(uid=uint(t+52),side=sides.index(side),cell=pos,unit=sid))
 
-def snapshot(b):
+def snapshot(b,own=None):
  w,h=struct.unpack('<ii',read(q(b+120)+16,8))
  if not (0<w<=100 and 0<h<=100):raise ValueError()
  sides=array(q(q(b+184)+56))
+ if own is not None:
+  if len(sides)!=2 or own not in (0,1):raise ValueError()
+  sides=(sides[own],sides[1-own])
  start={}
  for s in array(q(q(b+240)+24)):
   for e in items(q(q(s+40)+32)):
@@ -59,7 +62,7 @@ def snapshot(b):
  queue=q(b+192)
  def ids(off):return [uint(t+52) for t in items(q(queue+off)) if kind(t)=='Unit']
  active=q(q(b+184)+72)
- return dict(heroes=[hero_state(s) for s in sides],size=[w,h],eggs=eggs,units=units,active=uint(active+52) if kind(active)=='Unit' else None,
+ return dict(heroes=[hero_state(s) if own is None or i==0 else None for i,s in enumerate(sides)],size=[w,h],eggs=eggs,units=units,active=uint(active+52) if kind(active)=='Unit' else None,
              queue=ids(40),secondary_queue=ids(48))
 class Tracker:
  def __init__(self,folder):
@@ -83,7 +86,8 @@ class Tracker:
      require_play(self.world)
      self.field_saved=True
      (self.path.parent/'field.json').write_text(json.dumps(field))
-   frame=snapshot(self.b)
+   own=(self.session_info or {}).get('battle_side')
+   frame=snapshot(self.b,own)
    hero=(frame['heroes'] or [None])[0]
    if hero and self.session_info:
     if self.gear is None:
