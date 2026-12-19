@@ -126,6 +126,14 @@ class App:
         self.scale.pack(fill='x',expand=True,side='left',padx=14)
         style=ttk.Style(w)
         style.theme_use('clam')
+        # Shared controls for the archive, both replay tabs and child windows.
+        for control,thumb in (('TScrollbar','#49677c'),('TScale','#508e99')):
+            style.configure(control,troughcolor=BG,bordercolor=BG,background=thumb,
+                            lightcolor=thumb,darkcolor=thumb,arrowcolor=INK,
+                            arrowsize=14,gripcount=0,sliderlength=22)
+            colors=[('disabled',TILE),('pressed',GOLD),('active',BLUE)]
+            style.map(control,background=colors,lightcolor=colors,darkcolor=colors,
+                      arrowcolor=[('disabled',EDGE),('pressed',BG),('active',BG)])
         style.configure('Treeview',background=PANEL,foreground=INK,fieldbackground=PANEL,rowheight=34,borderwidth=0,font=('Segoe UI',10))
         style.map('Treeview',background=[('selected',EDGE)],foreground=[('selected',GOLD)])
         style.configure('TNotebook',background=PANEL,borderwidth=0)

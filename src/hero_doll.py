@@ -1,6 +1,7 @@
 """Shared hover card for the hero at the selected replay instant."""
 import queue, json
 from functools import lru_cache
+from tkinter import ttk
 import threading
 import tkinter as tk
 from equipment import saved_equipment
@@ -176,7 +177,7 @@ class Doll:
         if viewport<height:
             c.configure(scrollregion=(0,0,width,height),yscrollincrement=16)
             if self.pinned:
-                scroll=tk.Scrollbar(win,command=c.yview)
+                scroll=ttk.Scrollbar(win,command=c.yview)
                 scroll.pack(side='right',fill='y')
                 c.config(yscrollcommand=scroll.set)
                 c.bind('<MouseWheel>',lambda e:c.yview_scroll(-3 if e.delta>0 else 3,'units'))
