@@ -394,6 +394,10 @@ class Map(tk.Canvas):
         if getattr(view,'current_cast',None) and view.segment and view.segment[0] in view.seen:
             from scouting import spell_title
             x,y=xy(view.segment[0])
+            target=getattr(view,'cast_target',None)
+            if target in view.seen and target!=view.segment[0]:
+                tx,ty=xy(target)
+                self.create_line(x,y,tx,ty,fill=LILAC,width=2,dash=(6,4),arrow='last',tags='map_magic')
             r=badge*.58
             self.create_oval(x-r,y-r,x+r,y+r,outline=LILAC,width=3,tags='map_magic')
             x+=r*.84
@@ -431,3 +435,9 @@ class Map(tk.Canvas):
             if portrait:x,y=x+size*.36,y+size*.36
             self.create_oval(x-7,y-7,x+7,y+7,fill=color,outline=BASE)
             self.create_text(x,y,text=str(view.keys.index(k)+1),fill=BASE,font=('Segoe UI',8,'bold'))
+        target=getattr(view,'cast_target',None)
+        if target in view.seen and view.segment and target!=view.segment[0]:
+            tx,ty=xy(target)
+            r=max(scale*.6,badge*.66)
+            self.create_oval(tx-r,ty-r,tx+r,ty+r,outline=LILAC,width=2,dash=(5,3),tags='cast_target')
+            self.create_text(tx,ty-r-9,text='Цель',fill=LILAC,font=('Segoe UI',9,'bold'),tags='cast_target')

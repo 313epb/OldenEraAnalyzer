@@ -49,8 +49,13 @@ class Session:
             if self.network:self.active=None
         if line.startswith('title: '):self.title=line[7:].strip() or 'Карта'
         if line.startswith('mySides:'):
-            match=re.search(r'\[\s*(\d+)',line)
+            match=re.search(r'\[\s*(\d+)\s*\]',line)
             self.side=int(match[1]) if match else None
+            self.player={}
+            if not match:
+                self.network=True
+                self.local=False
+                self.active=None
         if line.startswith('sides:'):
             sides=re.findall(r'\{([^{}]*)\}',line)
             players=[s for s in sides if 'eType: Player,' in s]
@@ -58,7 +63,7 @@ class Session:
                 self.network=True
                 self.local=False
                 self.active=None
-            side=next(iter(players)) if len(players)==1 else ''
+            side=next(iter(players)) if self.local and len(players)==1 else ''
             if self.side is not None and self.side<len(sides):
                 side=sides[self.side]
             fields=dict(re.findall(r'(fractionSid|heroSid):\s*([\w-]+)',side))

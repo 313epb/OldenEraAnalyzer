@@ -179,6 +179,23 @@ class LoggerTests(unittest.TestCase):
         self.assertEqual(set(cliff_edges({0,1,2,3},3,heights,set())),{(0,1,False)})
         self.assertEqual(set(cliff_edges({0,1},3,heights,{0})),{(0,1,True)})
 
+    def test_mana_and_targets(self):
+        from scouting import cast_details
+        a=dict(sid='h',node=11,mana=30)
+        b=dict(a,node=35,mana=16)
+        frames=[dict(heroes={'h':hero},w=10,time=i,new=[]) for i,hero in enumerate((a,b))]
+        run=dict(hero='h',start=1,end=2,casts=[('neutral_magic_dimension_door',1)])
+        detail,target=cast_details(frames,run)
+        self.assertEqual(target,35)
+        self.assertIn('14 маны',detail)
+        self.assertIn('[5, 3]',detail)
+        run['casts']=[('change_use_necromancy',1)]
+        b.update(a)
+        self.assertEqual(cast_details(frames,run),('Расход 0 маны · На себя [1, 1]',11))
+        del a['mana']
+        run['casts']=[('space_17_magic_reinforcements',1)]
+        self.assertEqual(cast_details(frames,run),('Расход неизвестен · Цель не определена',None))
+
     def test_world_spell_counter(self):
         from scouting import movements
         hero=dict(sid='hero',node=42,magic={})

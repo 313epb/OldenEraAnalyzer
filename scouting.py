@@ -159,6 +159,69 @@ def spell_title(casts):
         return names.get(key+'_name',names.get(key,sid))
     return ', '.join(title(sid)+(f' ×{n}' if n>1 else '') for sid,n in casts)
 
+def cast_details(records,run,guards=()):
+    i=run['start']
+    k=run['hero']
+    before,row=records[i-1],records[i]
+    hero=row['heroes'][k]
+    prev=before['heroes'][k]
+    casts=run['casts']
+    sid=casts[0][0] if len(casts)==1 else None
+    single=sum(n for _,n in casts)==1
+    w=row['w']
+    node=None
+    label='Цель не определена'
+    cost='Расход неизвестен'
+    if 'mana' in prev and 'mana' in hero:
+        delta=prev['mana']-hero['mana']
+        if delta>0:cost=('Расход ' if single else 'Всего ')+str(delta)+' маны'
+        elif sid in ('change_use_necromancy','neutral_1_magic_mana_restore'):
+            cost='Расход 0 маны'
+            if delta<0:cost+=f' · восстановлено {-delta}'
+        elif delta<0:cost=f'Мана +{-delta}'
+        else:cost='Мана без изменений'
+    if sid in ('day_17_magic_clear_view','primal_17_magic_groundsight'):
+        label='Вся карта'
+    elif sid in ('change_use_necromancy','neutral_magic_second_sight','neutral_magic_shadow_form',
+                 'neutral_1_magic_mana_restore','night_17_magic_read_minds','night_18_magic_nairas_veil'):
+        node=prev['node']
+        label='На себя' if not sid.startswith('night_') else 'Вокруг героя'
+    elif single and sid in ('neutral_magic_dimension_door','neutral_magic_town_portal',
+                            'neutral_1_magic_back_to_garrison','neutral_1_magic_back_to_city'):
+        if hero['node']!=prev['node']:
+            node=hero['node']
+            label='Клетка прибытия'
+    elif single and sid in ('neutral_1_magic_mana_transfer','space_18_magic_assemble'):
+        targets=[]
+        for key,h in row['heroes'].items():
+            old=before['heroes'].get(key)
+            if key==k or not old or old['sid']!=h['sid']:continue
+            if sid=='neutral_1_magic_mana_transfer':
+                if 'mana' in old and h.get('mana',0)>old['mana']:targets.append(h)
+            elif h.get('army')!=old.get('army') or h.get('equipment')!=old.get('equipment'):
+                targets.append(h)
+        if len(targets)==1:
+            node=targets[0]['node']
+            name=targets[0]['sid']
+            label=labels().get(name,name)+' (по изменению)'
+    elif single and sid=='day_18_magic_farsight' and row.get('new'):
+        cells=row['new']
+        xs=[n%w for n in cells]
+        ys=[n//w for n in cells]
+        minx,maxx,miny,maxy=min(xs),max(xs),min(ys),max(ys)
+        node=min(cells,key=lambda n:(n%w-(minx+maxx)/2)**2+(n//w-(miny+maxy)/2)**2)
+        label='Центр открытой области (оценка)'
+    elif single and sid=='primal_18_magic_primordial_chaos':
+        end=min(records[run['end']-1]['time'],row['time']+1.5)
+        changes={(g['node'],g['start']) for g in guards if row['time']<=g['start']<=end}
+        replaced={g['node'] for g in guards if (g['node'],g.get('end')) in changes}
+        if len(replaced)==1:
+            node=replaced.pop()
+            label='Смена охраны (по изменению)'
+    if node is not None:label+=f' [{node%w}, {node//w}]'
+    return cost+' · '+label,node
+
+
 def movements(records,day):
     """Contiguous movement by one hero, including the rewards before the next departure."""
     runs=[]
@@ -486,6 +549,9 @@ class Scouting:
                 self.tree.focus(leaf)
                 self.tree.see(leaf)
         self.runs=movements(self.records,self.day)
+        for run in self.runs:
+            if run.get('casts'):
+                run['detail'],run['target']=cast_details(self.records,run,self.guard_log or ())
         self.battles=battle_links(self.records,self.day,getattr(self,'entries',[]))
         w=self.records[0]['w']
         self.zone_frame=bounds(self.zone,w)
@@ -553,6 +619,7 @@ class Scouting:
         self.keys=list(self.stats)
         self.segment=run['path'] if run else []
         self.current_cast=run.get('casts') if run else None
+        self.cast_target=run.get('target') if run else None
         self.new_cells=(set().union(*(set(r['new']) for r in self.records[left:end])) & self.zone
                         if run else self.fresh)
         if not i and not self.overview:self.new_cells=set()
@@ -589,8 +656,10 @@ class Scouting:
         for n,k in enumerate(self.keys):
             st=self.stats[k]
             sid=st['hero']['sid']
+            mana=st['hero'].get('mana')
+            suffix=f' · Мана {mana}' if mana is not None else ''
             self.list.insert('','end',iid=k,image=self.icons.get(sid,27,'portrait') or '',
-                             text=f"  {n+1}   {labels().get(sid,sid)}   ·   {st['mp']} ОД")
+                             text=f"  {n+1}   {labels().get(sid,sid)}   ·   {st['mp']} ОД{suffix}")
         if self.key:
             self.list.selection_set(self.key)
             self.list.see(self.key)
@@ -647,11 +716,15 @@ class Scouting:
             h=st['hero']
             self.hero.config(text='  '+labels().get(h['sid'],h['sid']),image=self.icons.get(h['sid'],38,'portrait',GOLD) or '')
             preset=f"  ·  Набор {h['preset']+1}" if h.get('preset') in (0,1,2) else ''
+            if 'mana' in h:preset=f" · Мана {h['mana']}"+preset
             self.metrics.config(text=f"{st['mp']} ОД · Осталось {h['mp']} · {h['xp']} опыта{preset}",wraplength=280)
-            history=[f"Этап {i} · {spell_title(run['casts'])}"
+            if self.current_cast and self.runs[self.stage-1]['hero']==self.key:
+                current=self.runs[self.stage-1]
+                block('✦ '+spell_title(self.current_cast),current.get('detail',''))
+            history=[f"Этап {i} · {spell_title(run['casts'])}\n{run.get('detail','')}"
                      for i,run in enumerate(self.runs,1) if run.get('casts') and run['hero']==self.key
-                     and (self.overview or i<=self.stage)]
-            if history:block('✦ Заклинания на карте','\n'.join(history))
+                     and (self.overview or i<=self.stage) and not (self.current_cast and i==self.stage)]
+            if history:block('✦ История заклинаний','\n'.join(history))
             if st['res']:chips('Собрано за день · оценка',st['res'])
             else:block('Собрано за день · оценка','Нет отмеченных наград')
         else:

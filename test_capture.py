@@ -5,6 +5,20 @@ from unittest.mock import Mock,patch
 from tempfile import TemporaryDirectory
 
 class CaptureTest(unittest.TestCase):
+    def test_network_identity_never_enables_capture(self):
+        from campaigns import Session
+        session=Session(Path('19.12.26-log.txt'))
+        session.feed('play: Network')
+        session.feed('mySides: [1]')
+        session.feed('sides: [{eType: Player, heroSid: other}, {eType: Player, heroSid: own}]')
+        session.feed('[12:00:00.000] ModeBattle.Activate')
+        self.assertEqual(session.player,{'heroSid':'own'})
+        self.assertFalse(session.local)
+        self.assertIsNone(session.active)
+        session.feed('mySides: [0, 1]')
+        self.assertIsNone(session.side)
+        self.assertEqual(session.player,{})
+
     def test_multiple_log_updates_keep_same_session(self):
         spec=importlib.util.spec_from_file_location('capture_test',Path(__file__).with_name('direct.py'))
         recorder=importlib.util.module_from_spec(spec)
