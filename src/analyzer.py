@@ -77,7 +77,7 @@ class App:
         w=line(self.sections,BG)
         self.sections.add(scout,text='   Разбежка   ')
         self.sections.add(w,text='   Боёвка   ')
-        self.sections.select(w)
+        self.sections.select(scout)
         self.scouting=Scouting(scout,side)
         self.scouting.on_catalog=self.update_archive
         self.tree=self.scouting.tree
@@ -134,6 +134,7 @@ class App:
         self.tree.tag_configure('day',foreground=BLUE)
         self.tree.bind('<Delete>',self.remove_selected)
         self.tree.bind('<<TreeviewSelect>>',self.tree_select)
+        self.tree.bind('<ButtonPress-1>',self.reselect_row,add='+')
         right=line(w);right.pack(side='right',fill='y',padx=(0,14))
         self.detail=label(right,'',GOLD,12,True,wraplength=390);self.detail.pack(fill='x',padx=14,pady=(12,3))
         self.stats=label(right,'',INK,10,justify='left');self.stats.pack(fill='x',padx=14,pady=(0,10))
@@ -178,9 +179,12 @@ class App:
                       '<space>':self.scouting.toggle}[key]
             self.w.bind(key,lambda e,c=fn,s=scout_fn:self.shortcut(e,c,s))
         self.scan(initial_archive)
-        ready=next(iter(self.dirs),None)
-        if ready:self.load(ready,True)
-        elif self.day_battles and not self.selection_key:self.select_context(next(iter(self.day_battles)))
+        if self.scouting.catalog:
+            path,game,_,days=self.scouting.catalog[0]
+            self.select_context((game,path,days[-1]),load_battle=False)
+        elif self.dirs:
+            self.sections.select(1)
+            self.load(self.dirs[0],True)
         if self.selected_node:
             self.tree.bind('<Map>',self.reveal_selection)
         self.schedule()
@@ -204,6 +208,7 @@ class App:
         self.load(folder)
         if self.r and self.r.folder==folder:
             self.sections.select(1)
+            self.sync_sidebar()
             self.board.focus_set()
 
     def section_changed(self,event):
@@ -213,6 +218,43 @@ class App:
         else:
             self.scouting.stop()
             self.ensure_battle()
+        self.sync_sidebar()
+
+    def restore_tree(self):
+        for parent,children in getattr(self,'full_tree',{}).items():
+            self.tree.set_children(parent,*children)
+        self.tree_view=None
+
+    def sync_sidebar(self):
+        key=self.selection_key
+        if key not in self.day_nodes:return
+        combat=self.sections.index('current')==1
+        day=self.day_nodes[key]
+        view=day if combat else 'days'
+        if self.tree_view!=view:
+            self.restore_tree()
+            if combat:
+                child=day
+                while child:
+                    parent=self.parents[child]
+                    self.tree.set_children(parent,child)
+                    self.tree.item(child,open=True)
+                    child=parent
+            else:
+                for leaf in self.day_nodes.values():
+                    self.tree.set_children(leaf)
+            self.tree_view=view
+            self.scouting.archive_heading.config(text='БОИ ЗА ДЕНЬ' if combat else 'ПРОХОЖДЕНИЯ')
+        if combat:
+            node=self.battle_nodes.get(self.last_battle.get(key))
+            self.selected_node=node if node and self.contexts[node]==key else day
+        elif self.selected_node in self.sidebar_map or self.selected_node not in self.contexts:
+            self.selected_node=day
+        if self.tree.selection()!=(self.selected_node,):
+            self.tree.selection_set(self.selected_node)
+        self.tree.focus(self.selected_node)
+        self.tree.see(self.selected_node)
+
     def tab_hint(self,event=None):
         self.hint.config(text=['Оценка обычной атаки. Выберите строку, чтобы увидеть направление. ! — риск потерять весь стек.',
                               'Выберите отряд для просмотра характеристик. Числа на поле — количество существ.',
@@ -237,6 +279,8 @@ class App:
             previous=self.sidebar_map.get(self.selected_node)
             closed={key for key,node in getattr(self,'branches',{}).items()
                     if self.tree.exists(node) and not self.tree.item(node,'open')}
+            # Restore detached nodes so rebuild also deletes hidden rows.
+            self.restore_tree()
             scout.rebuild()
             self.sidebar_map={}
             self.battle_nodes={}
@@ -285,6 +329,12 @@ class App:
                 self.sidebar_map[item]=d
                 self.battle_nodes[d]=item
                 self.contexts[item]=key
+            self.full_tree={n:self.tree.get_children(n) for n in ('',*self.contexts) if n not in self.sidebar_map}
+            self.parents={child:n for n,children in self.full_tree.items() for child in children}
+            self.tree_view=None
+            for key,leaf in self.day_nodes.items():
+                if key[1] and self.day_battles[key]:
+                    self.tree.item(leaf,text=f'День {key[2]}   ·   ⚔ {len(self.day_battles[key])}')
             self.branches.update(scout.groups)
             self.branches.update(self.day_nodes)
             for branch in closed:
@@ -328,10 +378,7 @@ class App:
         game,p,day=key
         self.selection_key=key
         self.selected_node=node or self.day_nodes[key]
-        if self.tree.selection()!=(self.selected_node,):
-            self.tree.selection_set(self.selected_node)
-            self.tree.focus(self.selected_node)
-            self.tree.see(self.selected_node)
+        self.sync_sidebar()
         scout=self.scouting
         if p is None:
             scout.stop()
@@ -353,6 +400,20 @@ class App:
         if d not in choices:d=choices[0]
         if not self.r or self.r.folder!=d:self.load(d)
         if self.r and self.r.folder==d:self.empty[1].place_forget()
+        self.sync_sidebar()
+
+    def reselect_row(self,event):
+        # A click on the selected row after a manual tab change does not
+        # generate TreeviewSelect. Ignore expansion arrows and empty space.
+        node=self.tree.identify_row(event.y)
+        if not node or node!=self.selected_node or node not in self.contexts:return
+        if 'indicator' in self.tree.identify_element(event.x,event.y):return
+        if node not in self.sidebar_map and self.contexts[node][1] is None:
+            self.sections.select(1-self.sections.index('current'))
+            return 'break'
+        if node not in self.sidebar_map and self.sections.index('current')==1:
+            self.sections.select(0)
+            return 'break'
 
     def tree_select(self,event=None):
         sel=self.tree.selection()
@@ -362,7 +423,14 @@ class App:
         if node in self.sidebar_map:
             self.selected_node=node
             self.open_scout_battle(self.sidebar_map[node])
-        else:self.select_context(self.contexts[node],node)
+        elif self.sections.index('current')==1:
+            self.sections.select(0)
+            self.selected_node=self.day_nodes[self.selection_key]
+            self.sync_sidebar()
+        else:
+            key=self.contexts[node]
+            self.sections.select(0 if key[1] is not None else 1)
+            self.select_context(key,node,load_battle=key[1] is None)
 
     def remove_selected(self,event=None):
         selected=self.tree.selection()
@@ -439,6 +507,8 @@ class App:
             self.scan()
             node=self.scouting.groups.get(game)
             if node:
+                self.sections.select(0)
+                self.select_context(self.contexts[node],node,load_battle=False)
                 self.tree.item(node,open=True)
                 self.tree.selection_set(node)
                 self.tree.focus(node)
