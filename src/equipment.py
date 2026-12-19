@@ -62,6 +62,27 @@ def equipment(world,hero):
     except (OSError,ValueError,struct.error,IndexError):return None
 
 
+def hero_skills(hero):
+    import adventure as a
+    try:
+        container=a.q(hero+160)
+        if a.name(a.q(container))!='HeroSkills':return None
+        rows=[]
+        for skill in a.items(a.q(container+16),limit=16):
+            if a.name(a.q(skill))!='HeroSkill':return None
+            sid=a.string(a.q(skill+16))
+            level=a.integer(skill+24)
+            if not level:continue
+            if not sid or not 1<=level<=5:return None
+            chosen=[]
+            for bonus in a.items(a.q(skill+32),limit=32):
+                if a.integer(bonus+28)==2:
+                    chosen.append(a.string(a.q(bonus+16)))
+            rows.append([sid,level,chosen])
+        return rows
+    except (OSError,ValueError,struct.error,IndexError):return None
+
+
 def battle_equipment(info,sid,world=None):
     """Reuse the local adventure session only when its identity still matches."""
     import adventure as a
@@ -85,7 +106,7 @@ def battle_equipment(info,sid,world=None):
             if a.integer(hero+20)==idx and a.string(a.q(hero+40))==sid:
                 preset=a.integer(a.q(hero+248)+16)
                 gear=equipment(d,hero)
-                if gear is not None and 0<=preset<3 and preset==a.integer(a.q(hero+248)+16):return dict(equipment=gear,preset=preset)
+                if gear is not None and 0<=preset<3 and preset==a.integer(a.q(hero+248)+16):return dict(equipment=gear,preset=preset,skills=hero_skills(hero))
     except (OSError,KeyError,ValueError,TypeError,struct.error,IndexError):pass
 
 
@@ -105,8 +126,14 @@ def saved_dolls(path,mtime):
         if h['sideId']!=own or h['node']<0:continue
         slots=h['slots']
         if slots['sid']!='hero_doll':continue
-        gear[h['configSid']]=(str(h['id']),unpack_doll(slots['itemSlots'],state['items']['list'].__getitem__),h.get('equipmentPresets',{}).get('activeIndex'))
+        gear[h['configSid']]=(str(h['id']),unpack_doll(slots['itemSlots'],state['items']['list'].__getitem__),h.get('equipmentPresets',{}).get('activeIndex'),saved_skills(h))
     return str(info['settings']['RandomSeed']),state['daysInGameCount']+1,gear
+
+
+def saved_skills(h):
+    if 'skills' not in h:return None
+    return [[s['sid'],s['level'],[b['sid'] for b in s['subSkills'] if b['status']==2]]
+            for s in h['skills']['list'] if s['level']>0]
 
 
 def saved_equipment(seed,day,stamp,sid,identity=None):
@@ -124,5 +151,5 @@ def saved_equipment(seed,day,stamp,sid,identity=None):
             entry=state[2].get(sid)
             if not entry or (identity is not None and entry[0]!=identity):return None
             prefix=f'Набор {entry[2]+1} · ' if entry[2] in (0,1,2) else ''
-            return entry[1],prefix+time.strftime('По сохранению · %H:%M:%S',time.localtime(t))
+            return entry[1],prefix+time.strftime('По сохранению · %H:%M:%S',time.localtime(t)),entry[3]
         except (ValueError,KeyError,IndexError,TypeError,EOFError,OSError):continue

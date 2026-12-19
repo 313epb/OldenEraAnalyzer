@@ -23,6 +23,15 @@ def valid_battle(b):
 def cell(h):
  if kind(h)!='Hex':return None
  return list(struct.unpack('<ii',read(h+20,8)))
+def add_egg(eggs,t,sides):
+  sid=text(q(t+32))
+  if sid not in ('demons_egg_1','demons_egg_2','demons_egg_3','demons_egg_4','demons_egg_5'):return
+  side=q(t+56)
+  tile=q(q(t+24)+16)
+  pos=cell(tile)
+  if side in sides and pos and t in items(q(tile+40)):
+   eggs.append(dict(uid=uint(t+52),side=sides.index(side),cell=pos,unit=sid))
+
 def snapshot(b):
  w,h=struct.unpack('<ii',read(q(b+120)+16,8))
  if not (0<w<=100 and 0<h<=100):raise ValueError()
@@ -32,8 +41,11 @@ def snapshot(b):
   for e in items(q(q(s+40)+32)):
    if kind(q(e+16))=='Unit':start[q(e+16)]=cell(q(e+24))
  units=[]
+ eggs=[]
  for t in items(q(q(b+96)+24)):
-  if kind(t)!='Unit':continue
+  cls=kind(t)
+  if cls=='Obstacle':add_egg(eggs,t,sides)
+  if cls!='Unit':continue
   sid=q(t+32)
   if kind(sid)!='String':continue
   code=read(sid+20,2*min(128,uint(sid+16))).decode('utf-16le')
@@ -47,7 +59,7 @@ def snapshot(b):
  queue=q(b+192)
  def ids(off):return [uint(t+52) for t in items(q(queue+off)) if kind(t)=='Unit']
  active=q(q(b+184)+72)
- return dict(heroes=[hero_state(s) for s in sides],size=[w,h],units=units,active=uint(active+52) if kind(active)=='Unit' else None,
+ return dict(heroes=[hero_state(s) for s in sides],size=[w,h],eggs=eggs,units=units,active=uint(active+52) if kind(active)=='Unit' else None,
              queue=ids(40),secondary_queue=ids(48))
 class Tracker:
  def __init__(self,folder):

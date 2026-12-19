@@ -81,13 +81,18 @@ def zone(d,seen):
     areas=[set(items(q(a+32),'i',1000000)) for a in items(q(q(d+56)+16))]
     return sorted(max(areas,key=lambda a:len(a & seen),default=seen))
 
-from equipment import equipment
+from equipment import equipment,hero_skills
 _gear={}
-def worn(d,hero,preset):
+def worn(d,hero,preset,xp,active):
     now=time.monotonic()
     cached=_gear.get(hero)
-    if not cached or cached[0]!=(d,preset) or now-cached[1]>.15:
-        _gear[hero]=((d,preset),now,equipment(d,hero))
+    key=(d,preset,xp,active)
+    if not cached or cached[0]!=key or now-cached[1]>.15:
+        if active or not cached or cached[0]!=key or now-cached[3]>.6:
+            skills,stamp=hero_skills(hero),now
+        else:
+            skills,stamp=cached[2][1],cached[3]
+        _gear[hero]=(key,now,(equipment(d,hero),skills),stamp)
     return _gear[hero][2]
 
 def snapshot(d):
@@ -107,6 +112,7 @@ def snapshot(d):
     roster=items(q(q(d+40)+24))
     heroes={}
     hero_type=None
+    active=integer(side+280)
     for i in items(q(q(side+112)+16),'i'):
         check(0<=i<len(roster))
         hero=roster[i]
@@ -125,14 +131,14 @@ def snapshot(d):
             army[key]=army.get(key,0)+count
         preset=integer(q(hero+248)+16)
         check(0<=preset<3)
-        gear=worn(d,hero,preset)
+        gear,skills=worn(d,hero,preset,xp,i==active)
         check(preset==integer(q(hero+248)+16))
-        heroes[str(i)]=dict(sid=string(sid),node=node,mp=mp,xp=xp,army=army,equipment=gear,preset=preset)
+        heroes[str(i)]=dict(sid=string(sid),node=node,mp=mp,xp=xp,army=army,equipment=gear,preset=preset,skills=skills)
     resources=struct.unpack('<7Q',read(q(side+48)+16,56))
     res={key:integer(p+24) for key,p in zip(
         ('gold','wood','ore','gemstones','crystals','mercury','dust'),resources)}
     return dict(day=integer(d+152),w=w,h=h,heroes=heroes,res=res,
-                active=str(integer(side+280)),battle=bool(read(side+300,1)[0])),mask
+                active=str(active),battle=bool(read(side+300,1)[0])),mask
 
 def capture(resume=None):
     ROOT.mkdir(parents=True,exist_ok=True)

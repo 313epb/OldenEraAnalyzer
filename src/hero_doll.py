@@ -1,5 +1,6 @@
 """Shared hover card for the hero at the selected replay instant."""
-import queue
+import queue, json
+from functools import lru_cache
 import threading
 import tkinter as tk
 from equipment import saved_equipment
@@ -26,6 +27,34 @@ def item_name(sid):
         magic=sid[len('magic_scroll_artifact_'):]
         return 'Свиток · '+names.get(magic,names.get(magic+'_name',magic))
     return names.get(sid+'_name',names.get(sid,sid))
+
+
+@lru_cache(maxsize=1)
+def skill_names():
+    result={}
+    try:
+        from game_assets import z
+        for kind in ('skills','sub_skills'):
+            path=f'DB/heroes_skills/{kind}/{kind}.json'
+            for row in json.loads(z.read(path).decode('utf-8-sig'),strict=False)['array']:
+                result[row['id']]=row['name']
+    except (ImportError,OSError,KeyError,ValueError,RuntimeError):pass
+    return result
+
+
+def skill_rows(skills):
+    if not isinstance(skills,list):return []
+    names=skill_names()
+    def title(code):
+        return labels().get(names.get(code,code+'_name'),code)
+    rows=[]
+    for row in skills[:12]:
+        if not isinstance(row,list) or len(row)!=3:continue
+        code,level,chosen=row
+        if not isinstance(code,str) or not isinstance(level,int) or not 1<=level<=5:continue
+        if not isinstance(chosen,list):continue
+        rows.append((title(code),level,[title(b) for b in chosen[:5] if isinstance(b,str)]))
+    return rows
 
 
 class Doll:
@@ -58,7 +87,7 @@ class Doll:
             self.hide()
             return
         self.x,self.y=event.x_root,event.y_root
-        key=(event.widget,sid,identity,seed,day,stamp,hero.get('equipment'),hero.get('preset'))
+        key=(event.widget,sid,identity,seed,day,stamp,hero.get('skills'),hero.get('equipment'),hero.get('preset'))
         if key==self.key:return
         self.hide()
         self.key=key
@@ -70,7 +99,7 @@ class Doll:
                 v is None or (isinstance(v,list) and len(v)==2 and isinstance(v[0],str)
                 and isinstance(v[1],int)) for v in gear)):
             preset=self.key[-1]
-            self.draw(sid,gear,f'Набор {preset+1} из 3 · в записи' if preset in (0,1,2) else 'Экипировка в записи')
+            self.draw(sid,gear,f'Набор {preset+1} из 3 · в записи' if preset in (0,1,2) else 'Экипировка в записи',self.key[-3])
             return
         token=self.generation
         result=queue.SimpleQueue()
@@ -83,11 +112,12 @@ class Doll:
                 self.timer=self.parent.after(50,done)
                 return
             self.timer=None
-            self.draw(sid,*(result.get() or (None,'Экипировка не записана')))
+            items,source,skills=result.get() or (None,'Экипировка не записана',None)
+            self.draw(sid,items,source,self.key[-3] if self.key[-3] is not None else skills)
         threading.Thread(target=load,daemon=True).start()
         done()
 
-    def draw(self,sid,gear,source):
+    def draw(self,sid,gear,source,skills=None):
         win=self.win=tk.Toplevel(self.parent)
         win.withdraw()
         win.overrideredirect(True)
@@ -95,7 +125,11 @@ class Doll:
         count=sum(bool(x) for x in gear or ())
         step=min(18,max(14,(win.winfo_screenheight()-480)//max(1,count)))
         height=447+max(1,count)*step
-        c=tk.Canvas(win,width=360,height=height,bg=BASE,highlightthickness=1,highlightbackground='#537089')
+        rows=skill_rows(skills)
+        width=706 if rows else 360
+        lines=sum(max(1,len(b)) for _,_,b in rows)
+        height=max(height,min(win.winfo_screenheight()-44,64+len(rows)*32+lines*19))
+        c=tk.Canvas(win,width=width,height=height,bg=BASE,highlightthickness=1,highlightbackground='#537089')
         c.pack()
         def text(x,y,value,color=DIM,size=9,anchor='center',bold=False):
             return c.create_text(x,y,text=value,anchor=anchor,fill=color,font=('Segoe UI',size,'bold' if bold else 'normal'))
@@ -129,7 +163,30 @@ class Doll:
             else:text(x,y,'·' if gear else '?','#66829a',13)
             text(x,y+33,caption,GOLD if item else DIM,8)
         if not shown:text(180,451,'Нет надетых артефактов' if gear else 'Нет данных для этого момента',DIM)
-        x=self.x+18 if self.x+385<win.winfo_screenwidth() else self.x-380
+        if rows:
+            c.create_rectangle(360,0,width,height,fill='#142436',outline='#354e64')
+            text(377,18,'Навыки',GOLD,11,'w',True)
+            text(width-16,18,'Выбранные бонусы',TEAL,9,'e')
+            y=40
+            gap=min(32,(height-48)//(len(rows)+lines))
+            sub=min(19,(height-48-gap*len(rows))//lines)
+            for title,level,bonuses in rows:
+                c.create_line(376,y,width-14,y,fill='#354e64')
+                cy=y+gap//2
+                c.create_polygon(386,cy-11,398,cy,386,cy+11,374,cy,fill='#473d2c',outline=GOLD)
+                text(386,cy,level,GOLD,9,bold=True)
+                name=text(407,cy,title,INK,10,'w',True)
+                if c.bbox(name)[2]>625:c.itemconfigure(name,font=('Segoe UI',8,'bold'))
+                for i in range(5):
+                    x=633+i*12
+                    c.create_rectangle(x,cy-3,x+8,cy+3,fill=GOLD if i<level else '#344b60',outline='')
+                y+=gap
+                for bonus in bonuses or [None]:
+                    text(386,y+sub//2,'◆' if bonus else '·',TEAL if bonus else DIM,8)
+                    label=text(407,y+sub//2,bonus or 'Бонусы не выбраны',TEAL if bonus else DIM,9,'w')
+                    if c.bbox(label)[2]>width-10:c.itemconfigure(label,font=('Segoe UI',8))
+                    y+=sub
+        x=self.x+18 if self.x+width+25<win.winfo_screenwidth() else self.x-width-20
         y=max(0,min(self.y-40,win.winfo_screenheight()-height-38))
         win.geometry(f'+{max(0,x)}+{y}')
         win.deiconify()
