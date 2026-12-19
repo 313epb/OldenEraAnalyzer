@@ -11,10 +11,10 @@ TEAL='#74ded6'
 INK='#edf3fa'
 DIM='#96acbf'
 BASE='#101c2a'
-# Index into the ordered hero_doll slots. Left and right are the hero's.
+# Index into the ordered hero_doll slots. Keep left and right on the corresponding screen sides.
 LAYOUT=[
     (5,46,58,'Плащ'),(3,132,58,'Голова'),(13,218,58,'Особый'),
-    (1,46,114,'Правая рука'),(0,218,114,'Левая рука'),
+    (0,46,114,'Левая рука'),(1,218,114,'Правая рука'),
     (7,46,170,'Кольцо I'),(2,132,170,'Доспех'),(8,218,170,'Кольцо II'),
     (6,89,228,'Пояс'),(4,175,228,'Обувь'),
     *[(9+i,34+65*i,285,'Предмет '+str(i+1)) for i in range(4)]
