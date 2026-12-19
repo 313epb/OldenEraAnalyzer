@@ -1112,11 +1112,6 @@ class Scouting:
             if not finds:t.insert('end','Новых объектов нет\n')
             if self.partial:t.insert('end','Карта восстановлена частично. Ранее собранные объекты могут отсутствовать.\n\n','note')
         if self.key:
-            balance=[]
-            for name,change in st['exchanges'].items():
-                if +change:balance.append(f'← {name} · {describe(+change,labels())}')
-                if -change:balance.append(f'→ {name} · {describe(-change,labels())}')
-            block('Передачи · оценка','\n'.join(balance))
             for title,field in [('Пополнение','gain'),('Улучшено','upgrades'),('Убыло','lost')]:
                 block(title,describe(st[field],labels()))
             block('Армия',describe(h['army'],labels()))
