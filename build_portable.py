@@ -97,8 +97,16 @@ def publish():
             with zipfile.ZipFile(candidate) as z:
                 if z.testzip():raise RuntimeError('ZIP failed validation')
             if fingerprint()!=version:raise RuntimeError('Sources changed during build')
-            exe.replace(EXE)
-            candidate.replace(ARCHIVE)
+            # Create files in publish so Windows inherits its ACL, not the
+            # private ACL of the temporary build directory.
+            for src,dest in ((exe,EXE),(candidate,ARCHIVE)):
+                pending=PUBLISH/(tmp.name+'-'+dest.name+'.tmp')
+                try:
+                    with src.open('rb') as f, pending.open('xb') as out_file:
+                        shutil.copyfileobj(f,out_file)
+                    pending.replace(dest)
+                finally:
+                    pending.unlink(missing_ok=True)
             print('Published:',ARCHIVE)
 
 if __name__=='__main__':
