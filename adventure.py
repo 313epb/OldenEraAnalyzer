@@ -83,14 +83,16 @@ def zone(d,seen):
 
 from equipment import equipment
 _gear={}
-def worn(d,hero):
+def worn(d,hero,preset):
     now=time.monotonic()
     cached=_gear.get(hero)
-    if not cached or cached[0]!=d or now-cached[1]>.15:
-        _gear[hero]=(d,now,equipment(d,hero))
+    if not cached or cached[0]!=(d,preset) or now-cached[1]>.15:
+        _gear[hero]=((d,preset),now,equipment(d,hero))
     return _gear[hero][2]
 
 def snapshot(d):
+    from fairplay import require_play
+    require_play(d)
     check(valid(d))
     sides=q(d+32)
     idx=integer(sides+16)
@@ -121,7 +123,11 @@ def snapshot(d):
             unit_sid,count=struct.unpack('<Qi',read(unit+16,12))
             key=string(unit_sid)
             army[key]=army.get(key,0)+count
-        heroes[str(i)]=dict(sid=string(sid),node=node,mp=mp,xp=xp,army=army,equipment=worn(d,hero))
+        preset=integer(q(hero+248)+16)
+        check(0<=preset<3)
+        gear=worn(d,hero,preset)
+        check(preset==integer(q(hero+248)+16))
+        heroes[str(i)]=dict(sid=string(sid),node=node,mp=mp,xp=xp,army=army,equipment=gear,preset=preset)
     resources=struct.unpack('<7Q',read(q(side+48)+16,56))
     res={key:integer(p+24) for key,p in zip(
         ('gold','wood','ore','gemstones','crystals','mercury','dust'),resources)}
@@ -137,9 +143,10 @@ def capture(resume=None):
     seed=s.seed
     generation=s.generation
     d=find(s.day,seed)
-    if not d:return
+    from fairplay import require_play
+    require_play(d)
     path=ROOT/(time.strftime('%Y%m%d-%H%M%S')+f'-{time.time_ns()%1000000000:09}.jsonl')
-    latest=[None]
+    latest=[None,{}]
     stop=threading.Event()
     last=None
     seen=set()
@@ -157,6 +164,7 @@ def capture(resume=None):
                 mode='a'
                 seen=explored
         except (OSError,ValueError,KeyError,IndexError,struct.error):pass
+    require_play(d)
     with path.open(mode,encoding='utf8',newline='\n') as out:
         journal=Journal(out)
         while True:
@@ -182,14 +190,18 @@ def capture(resume=None):
                 if errors>=20:return
                 time.sleep(.15)
                 continue
+            state['banks']=latest[1]
             if last!=(state,mask):
+                require_play(d)
                 fast_until=time.monotonic()+1.5
                 now=seen if last and mask==last[1] else {i for i,v in enumerate(mask) if v}
                 if seen-now or (last and state['day']<last[0]['day']):return
                 extra={} if last or mode=='a' else dict(zone=zone(d,now),title=s.title,seed=seed,**s.player)
                 stamp=time.time()
                 row=dict(**state,**extra,new=sorted(now-seen),time=stamp)
-                journal.write(encode(row,last[0] if last else None))
+                event=encode(row,last[0] if last else None)
+                require_play(d)
+                journal.write(event)
                 latest[0]=(now,stamp)
                 if not last:
                     threading.Thread(target=track,args=(d,path,state,latest,stop,journal),daemon=True).start()

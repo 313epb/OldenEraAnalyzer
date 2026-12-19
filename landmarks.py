@@ -62,6 +62,8 @@ class Atlas:
         self.features={}
         self.paths=set()
         self.pending={}
+        self.bank_candidates={}
+        self.bank_sizes={}
         self.scanned=set()
 
     def update(self,seen,stamp):
@@ -82,6 +84,10 @@ class Atlas:
                     if len(amounts)==1:amount=integer(amounts[0]+24)
                 self.features[oid]=[n,sid,amount,None]
                 self.pending[oid]=p
+                if name(q(p))=='ObjEventBank':
+                    from banks import variants,mark
+                    if sid.removeprefix('custom_') in variants():
+                        self.bank_candidates[mark(n,sid)]=p
                 changed=True
         self.scanned.update(seen)
         for oid,p in list(self.pending.items()):
@@ -90,6 +96,15 @@ class Atlas:
                 del self.pending[oid]
                 changed=True
         return changed
+
+    def inspect_banks(self,side):
+        from banks import inspect_bank
+        for key,p in tuple(self.bank_candidates.items()):
+            try:value=inspect_bank(p,side)
+            except (OSError,ValueError,struct.error,IndexError):continue
+            if value is not None:
+                self.bank_sizes={**self.bank_sizes,key:value}
+                del self.bank_candidates[key]
 
     def save(self,path,partial=False,guards=None):
         target=path.with_suffix('.map.json')
@@ -102,17 +117,26 @@ class Atlas:
 
 def track(d,path,state,latest,stop,journal):
     try:
+        from fairplay import require_play
+        from adventure import integer
+        require_play(d)
+        side=integer(q(d+32)+16)
         atlas=Atlas(d,state['w'],state['h'],path.parent)
         guards=GuardLog()
         prev=None
         while not stop.is_set():
+            require_play(d)
             seen,stamp=latest[0]
             if stamp!=prev:
                 if guards.update(d,seen,stamp):
+                    require_play(d)
                     journal.update_guards(guards.active,stamp)
                 if atlas.update(seen,stamp) or prev is None:
+                    require_play(d)
                     atlas.save(path)
                 prev=stamp
+            atlas.inspect_banks(side)
+            latest[1]=atlas.bank_sizes
             stop.wait(.12)
     except (ValueError,IndexError,struct.error,OSError) as exc:
         (path.parent.parent/'map-error.txt').write_text(str(exc),encoding='utf8')

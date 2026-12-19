@@ -62,13 +62,16 @@ def equipment(world,hero):
     except (OSError,ValueError,struct.error,IndexError):return None
 
 
-def battle_equipment(info,sid):
+def battle_equipment(info,sid,world=None):
     """Reuse the local adventure session only when its identity still matches."""
     import adventure as a
     try:
-        hint=json.loads((a.ROOT.parent/'adventure-session.json').read_bytes())
-        d=hint['address']
-        if (hint['pid']!=a.pid or not a.valid(d) or a.game_seed(d)!=str(info['seed'])
+        d=world
+        if d is None:
+            hint=json.loads((a.ROOT.parent/'adventure-session.json').read_bytes())
+            if hint['pid']!=a.pid:return None
+            d=hint['address']
+        if (not a.valid(d) or a.game_seed(d)!=str(info['seed'])
                 or a.integer(d+152)!=info['day']):return None
         sides=a.q(d+32)
         idx=a.integer(sides+16)
@@ -80,7 +83,9 @@ def battle_equipment(info,sid):
             if not 0<=index<len(roster):continue
             hero=roster[index]
             if a.integer(hero+20)==idx and a.string(a.q(hero+40))==sid:
-                return equipment(d,hero)
+                preset=a.integer(a.q(hero+248)+16)
+                gear=equipment(d,hero)
+                if gear is not None and 0<=preset<3 and preset==a.integer(a.q(hero+248)+16):return dict(equipment=gear,preset=preset)
     except (OSError,KeyError,ValueError,TypeError,struct.error,IndexError):pass
 
 
@@ -94,12 +99,13 @@ def saved_dolls(path,mtime):
     players=[i for i,s in enumerate(info['sides']) if s['eType']==0]
     if info['play']!=0 or len(players)!=1:return None
     own=players[0]
+    if info.get('showLastDayMode') or state['sides']['array'][own].get('cheats') or state['sides']['array'][own].get('status')!=0:return None
     gear={}
     for h in state['heroes']['list']:
         if h['sideId']!=own or h['node']<0:continue
         slots=h['slots']
         if slots['sid']!='hero_doll':continue
-        gear[h['configSid']]=(str(h['id']),unpack_doll(slots['itemSlots'],state['items']['list'].__getitem__))
+        gear[h['configSid']]=(str(h['id']),unpack_doll(slots['itemSlots'],state['items']['list'].__getitem__),h.get('equipmentPresets',{}).get('activeIndex'))
     return str(info['settings']['RandomSeed']),state['daysInGameCount']+1,gear
 
 
@@ -117,5 +123,6 @@ def saved_equipment(seed,day,stamp,sid,identity=None):
             if not state or state[:2]!=(str(seed),day):continue
             entry=state[2].get(sid)
             if not entry or (identity is not None and entry[0]!=identity):return None
-            return entry[1],time.strftime('По сохранению · %H:%M:%S',time.localtime(t))
+            prefix=f'Набор {entry[2]+1} · ' if entry[2] in (0,1,2) else ''
+            return entry[1],prefix+time.strftime('По сохранению · %H:%M:%S',time.localtime(t))
         except (ValueError,KeyError,IndexError,TypeError,EOFError,OSError):continue

@@ -6,13 +6,13 @@ ROOT = Path(__file__).resolve().parent
 PUBLISH = ROOT / 'publish'
 ARCHIVE = PUBLISH / 'OldenEra-Win64.zip'
 MODULES = """
-equipment hero_doll updater app_paths action_view adventure analyzer artifact_effects battle_stats campaigns cast_sync
+banks fairplay equipment hero_doll updater app_paths action_view adventure analyzer artifact_effects battle_stats campaigns cast_sync
 cursor damage direct factions forecast game_assets game_process guard_log
 landmarks moves oe_log positions relief replay scout_archive scout_icons
 scout_journal scout_map scouting shackles steps terrain transfer target_window
 """.split()
-TAG = os.getenv('OE_RELEASE_TAG','v1.14.0-0')
-EXE = PUBLISH/'Analyzer.exe'
+TAG = os.getenv('OE_RELEASE_TAG','v1.15.0-0')
+EXE = PUBLISH/'Logger.exe'
 IGNORE = shutil.ignore_patterns('site-packages','__pycache__','test','tests',
                                 'ensurepip','idlelib','*.pyc')
 
@@ -64,8 +64,8 @@ def publish():
         if ARCHIVE.exists() and EXE.exists() and '--force' not in sys.argv:
             try:
                 with zipfile.ZipFile(ARCHIVE) as z:
-                    if (z.namelist()==['Analyzer.exe'] and z.comment==version.encode()
-                            and z.read('Analyzer.exe')==EXE.read_bytes()):
+                    if (z.namelist()==['Logger.exe'] and z.comment==version.encode()
+                            and z.read('Logger.exe')==EXE.read_bytes()):
                         print('Up to date:',ARCHIVE)
                         return
             except (zipfile.BadZipFile,KeyError,ValueError):pass
@@ -85,7 +85,7 @@ def publish():
             subprocess.run([compiler,'/nologo','/target:winexe','/platform:x64','/optimize+',
                 '/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll',
                 '/resource:payload.zip,payload','/resource:OldenEra/version.txt,version',
-                '/win32icon:OldenEra/Analyzer.ico','/out:Analyzer.exe',ROOT/'Launcher.cs'],
+                '/win32icon:OldenEra/Analyzer.ico','/out:Logger.exe',ROOT/'Launcher.cs'],
                 cwd=tmp,check=True)
             for _ in range(2):
                 result=subprocess.run([exe,'--smoke-test'],cwd=tmp,timeout=100)

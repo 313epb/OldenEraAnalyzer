@@ -47,7 +47,7 @@ internal static class Launcher {
             return 0;
         } catch (Exception ex) {
             if (test) File.WriteAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"smoke-error.txt"),ex.ToString());
-            else MessageBox.Show(ex.Message, "OldenEraAnalyzer", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            else MessageBox.Show(ex.Message, "Logger", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }

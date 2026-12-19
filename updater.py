@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 
 BASE = 'https://github.com/313epb/OldenEraAnalyzer/releases/'
 APP = Path(__file__).resolve().parent
-TAG = (APP/'release.txt').read_text(encoding='ascii').strip() if (APP/'release.txt').exists() else 'v1.14.0-0'
+TAG = (APP/'release.txt').read_text(encoding='ascii').strip() if (APP/'release.txt').exists() else 'v1.15.0-0'
 
 
 def version(tag):
@@ -61,7 +61,7 @@ def download(info, target):
     with tempfile.NamedTemporaryFile(dir=target.parent,prefix='.oe-',suffix='.tmp',delete=False) as out:
         path=Path(out.name)
     try:
-        with fetch('download/'+info['tag']+'/Analyzer.exe') as src,path.open('wb') as out:
+        with fetch('download/'+info['tag']+'/Logger.exe') as src,path.open('wb') as out:
             while chunk:=src.read(262144):
                 if out.tell()+len(chunk)>info['size']:
                     raise ValueError('Превышен размер файла')
@@ -142,7 +142,7 @@ class Updates:
     def offer(self,info):
         tk=self.tk
         win=tk.Toplevel(self.root)
-        win.title('Обновление OldenEraAnalyzer')
+        win.title('Обновление Logger')
         win.transient(self.root)
         win.resizable(False,False)
         win.configure(bg='#141f2d')
@@ -169,7 +169,7 @@ class Updates:
         def accept():
             for button in buttons:button.config(state='disabled')
             win.protocol('WM_DELETE_WINDOW',lambda:None)
-            label.config(text='Загрузка и проверка Analyzer.exe…')
+            label.config(text='Загрузка и проверка Logger.exe…')
             self.background(lambda:download(info,self.target),complete)
         buttons=[tk.Button(win,text='Обновить',command=accept,bg='#69d9d4',width=16),
                  tk.Button(win,text='Позже',command=dismiss,width=16)]
@@ -187,6 +187,6 @@ if __name__=='__main__':
         install(source,target,*sys.argv[3:])
     except Exception as error:
         import ctypes
-        ctypes.windll.user32.MessageBoxW(None,'Не удалось обновить приложение. Закройте другие копии и повторите попытку.\n'+str(error),'OldenEraAnalyzer',16)
+        ctypes.windll.user32.MessageBoxW(None,'Не удалось обновить приложение. Закройте другие копии и повторите попытку.\n'+str(error),'Logger',16)
     finally:
         source.unlink(missing_ok=True)

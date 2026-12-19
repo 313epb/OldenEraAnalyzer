@@ -3,6 +3,7 @@ import tkinter as tk
 from functools import lru_cache
 from replay import labels
 from artifact_effects import artifact_effect
+from banks import mark as bank_mark
 from terrain import masks
 
 GOLD='#ffd178'
@@ -318,6 +319,14 @@ class Map(tk.Canvas):
                 self.create_oval(px+r-2,py-r-2,px+r+2,py-r+2,outline=BASE,fill=MINT)
             prefix=kind+' · ' if kind in FRAMES else ''
             self.mapping[item]=(sid,prefix+caption(sid)+(f' ×{count}' if count else '')+('  ·  исчезло' if gone else '  ·  открыто' if new else ''))
+            level=getattr(view,'bank_sizes',{}).get(bank_mark(n,sid))
+            if level is not None:
+                status='Размер '+str(level) if level else 'Проверено · размер не определён'
+                self.mapping[item]=(sid,self.mapping[item][1]+' · '+status)
+                bx,by=px+d*.38,py-d*.38
+                for badge_id in (self.create_oval(bx-8,by-8,bx+8,by+8,fill=BASE,outline=GOLD),
+                                 self.create_text(bx,by,text=str(level or '✓'),fill=GOLD,font=('Segoe UI',9,'bold'))):
+                    self.mapping[badge_id]=self.mapping[item]
         for node,guard in guards.items():
             x,y=xy(node)
             zone=[]

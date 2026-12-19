@@ -58,3 +58,5 @@
 !/test_updater.py
 !/equipment.py
 !/hero_doll.py
+!/banks.py
+!/fairplay.py
