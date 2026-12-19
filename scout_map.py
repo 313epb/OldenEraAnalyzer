@@ -215,7 +215,36 @@ class Map(tk.Canvas):
             self.create_text(cx,ty+59,text=bands.get(sid,'—'),fill='#fff5db',
                              font=('Segoe UI',11,'bold'),tags='tip')
 
+    def center_object(self,node,sid,index,total):
+        if not getattr(self,'camera',None):return
+        ox,oy,scale,x0,y1,w,_=self.barrier_view
+        x,y,radius=self.object_centers.get((node,sid),
+            (ox+(node%w-x0+.5)*scale,oy+(y1-node//w+.5)*scale,12))
+        width,height=self.winfo_width(),self.winfo_height()
+        left,top,right,bottom=map(float,self.tk.splitlist(self.cget('scrollregion')))
+        vx,vy=round(x-width/2),round(y-height/2)
+        left,top=min(left,vx),min(top,vy)
+        right,bottom=max(right,vx+width),max(bottom,vy+height)
+        self.configure(scrollregion=(left,top,right,bottom))
+        self.xview_moveto((vx-left)/(right-left))
+        self.yview_moveto((vy-top)/(bottom-top))
+        cx,cy=self.canvasx(23),self.canvasy(23)
+        self.move('compass',cx-self.compass_xy[0],cy-self.compass_xy[1])
+        self.compass_xy=cx,cy
+        self.clear_hover()
+        self.delete('locator')
+        if getattr(self,'locator_job',None):self.after_cancel(self.locator_job)
+        r=max(16,radius+5)
+        for color,stroke in ((BASE,5),(GOLD,2)):
+            self.create_oval(x-r,y-r,x+r,y+r,outline=color,width=stroke,tags='locator')
+        if total>1:
+            self.create_rectangle(x-32,y+r+2,x+32,y+r+23,fill=BASE,outline=GOLD,tags='locator')
+            self.create_text(x,y+r+12,text=f'{index+1} / {total}',fill=GOLD,tags='locator')
+        self.locator_job=self.after(2000,lambda:self.delete('locator'))
+
     def paint(self,view,anchor=None,zoom_only=False):
+        self.delete('locator')
+        self.object_centers={}
         previous=getattr(self,'camera',None)
         width,height=self.winfo_width(),self.winfo_height()
         valid=bool(view.records and view.seen and min(width,height)>=60)
@@ -320,7 +349,7 @@ class Map(tk.Canvas):
         self.compass_xy=sx,sy
         self.visible_layer=layer
         if switching and layer in self.layers:
-            self.hero_items,self.mapping,self.guard_zones,_=self.layers[layer]
+            self.hero_items,self.mapping,self.guard_zones,_,self.object_centers=self.layers[layer]
             self.itemconfigure(layer,state='normal')
             self.tag_raise(f'{layer}&&bank_entry','fog')
             return
@@ -438,6 +467,7 @@ class Map(tk.Canvas):
             else:
                 px,py,d=next(placements)
                 x,y=xy(n)
+            self.object_centers[n,sid]=(px,py,d/2)
             new=n in view.new_cells
             gone=removed is not None and removed<=view.until
             border=FRAMES[kind][0] if kind in FRAMES else '#54858a' if new else '#425769'
@@ -549,4 +579,4 @@ class Map(tk.Canvas):
                     del self.layers[other]
         self.addtag_withtag(layer,'!overlay&&!fog&&!compass')
         self.addtag_withtag('overlay',layer)
-        self.layers[layer]=(self.hero_items,self.mapping,self.guard_zones,items)
+        self.layers[layer]=(self.hero_items,self.mapping,self.guard_zones,items,self.object_centers)
