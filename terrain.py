@@ -3,52 +3,44 @@ import json
 from functools import lru_cache
 
 @lru_cache(maxsize=1)
-def masks():
+def catalog():
+    """Each node map is ordered north to south, relative to its own pivot."""
     from game_assets import z
-    masks={}
-    for file in ('1_environments','4_interactables','9_blocks'):
-        rows=json.loads(z.read('DB/map/objects/'+file+'.json').decode('utf-8-sig'),strict=False)['array']
-        for row in rows:
+    masks,shapes={},{}
+    for path in z.namelist():
+        if not path.startswith('DB/map/objects/') or not path.endswith('.json'):continue
+        physical=path.endswith(('1_environments.json','9_blocks.json','8_test.json'))
+        for row in json.loads(z.read(path).decode('utf-8-sig'),strict=False)['array']:
             sid=row['id']
-            if 'walkable' in sid or not row.get('nodes'):continue
-            w,h=row['sizeX'],row['sizeZ']
-            # The object pivot is measured from the southern edge. Node lists
-            # start in the north. Interaction cells (2) must stay accessible.
-            dx,dz=row.get('pivotX',0),row.get('pivotZ',0)
-            offsets=[(i%w-dx,h-1-i//w-dz) for i,v in enumerate(row['nodes']) if v==1]
-            # Recorded city anchors are the north-west corner, not the gate.
-            if sid.endswith('_city'):
-                offsets=[(x,z-h+1) for x,z in offsets]
-            if not offsets:continue
-            if row.get('canBeMirrored'):
-                flip=row.get('flippedOffset',0)
-                shared={(flip-x,y) for x,y in offsets}
-                offsets=[p for p in offsets if p in shared]
-            masks[sid]=(file!='4_interactables',offsets)
-    return masks
+            if 'walkable' in sid or 1 not in (row.get('nodes') or []):continue
+            width=row['sizeX']
+            for mirrored in (False,True):
+                cells={1:[],2:[]}
+                for i,kind in enumerate(row['nodes']):
+                    if kind not in cells:continue
+                    dx=i%width-row.get('pivotX',0)
+                    if mirrored and row.get('canBeMirrored'):dx=row.get('flippedOffset',0)-dx
+                    cells[kind].append((dx,row.get('pivotZ',0)-i//width))
+                shapes[sid,mirrored]=(tuple(cells[1]),tuple(cells[2]))
+            masks[sid]=(physical,shapes[sid,False][0])
+    return masks,shapes
 
-@lru_cache(maxsize=1)
-def site_shapes():
-    from game_assets import z
-    rows=json.loads(z.read('DB/map/objects/4_interactables.json').decode('utf-8-sig'),strict=False)['array']
-    shapes={}
-    for row in rows:
-        sid=row['id']
-        if sid.endswith('_city') or (row.get('nodes') or []).count(1)<2:continue
-        width=row['sizeX']
-        # The recorded node is on the north row, including for mirrored sites.
-        for mirrored in (False,True):
-            cells={1:[],2:[]}
-            for i,kind in enumerate(row['nodes']):
-                if kind not in cells:continue
-                dx=i%width-row.get('pivotX',0)
-                if mirrored and row.get('canBeMirrored'):dx=row.get('flippedOffset',0)-dx
-                cells[kind].append((dx,-(i//width)))
-            shapes[sid,mirrored]=(tuple(cells[1]),tuple(cells[2]))
-    return shapes
+def masks():
+    return catalog()[0]
 
 def site_shape(sid,mirrored=False):
-    return site_shapes().get((sid.removeprefix('custom_'),mirrored))
+    return catalog()[1].get((sid.removeprefix('custom_'),mirrored))
+
+def is_rock(sid):
+    return any(part.startswith(('rock','cliff','mountain','crag','boulder')) for part in sid.split('_'))
+
+def cliff_edges(seen,w,heights,ramps):
+    for n in seen:
+        for step in (1,w):
+            other=n+step
+            if other not in seen or (step==1 and other%w==0):continue
+            if heights.get(n,0)==heights.get(other,0):continue
+            yield n,other,n in ramps or other in ramps
 
 def footprint(node,w,h,offsets):
     x,z=node%w,node//w
@@ -59,6 +51,11 @@ def structures(objects,w,h,mirrored=()):
     config=masks()
     for node,sid,count,removed in objects:
         shape=site_shape(sid,node in mirrored)
+        if shape and sid.endswith('_city'):
+            # Both gate corners stay open until the recording identifies the entrance.
+            common=set(shape[0]).intersection(site_shape(sid,True)[0])
+            result.update(footprint(node,w,h,common))
+            continue
         if shape:
             result.update(footprint(node,w,h,shape[0]))
             continue

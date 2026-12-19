@@ -42,7 +42,13 @@ class Atlas:
         objects=q(d+16)
         refs={integer(p+16):p for i in range(16,272,8)
               for p in items(q(objects+i),limit=20000) if p}
-        from terrain import site_shape
+        from terrain import site_shape,is_rock
+        self.heights={}
+        self.ramps=set()
+        self.rocks=set()
+        self.rock_tiles=set()
+        self.elevations=read(q(x+80)+32,w*h)
+        self.slopes=read(q(x+88)+32,w*h)
         self.by_node={}
         self.mirrored=set()
         self.flipped_ids=set()
@@ -53,15 +59,17 @@ class Atlas:
             sid=string(q(group+16))
             nodes=array(q(group+32))
             entry=config.get(sid)
+            flags=array(q(group+40),'B') if q(group+40) else ()
             if entry and entry[0]:
-                for node in nodes:
+                for j,node in enumerate(nodes):
                     if 0<=node<w*h:
-                        tiles=footprint(node,w,h,entry[1])
+                        shape=site_shape(sid,j<len(flags) and flags[j]==10)
+                        tiles=footprint(node,w,h,shape[0])
+                        if is_rock(sid):self.rock_tiles.update(tiles)
                         self.obstacles.update(tiles)
                 continue
             ids=array(q(group+24))
-            if site_shape(sid) and q(group+40):
-                flags=array(q(group+40),'B')
+            if site_shape(sid):
                 self.flipped_ids.update(oid for oid,flag in zip(ids,flags) if flag==10)
             for oid,node in zip(ids,nodes):
                 if oid in refs and 0<=node<w*h:
@@ -77,6 +85,14 @@ class Atlas:
         from adventure import integer,items
         changed=False
         for n in seen-self.scanned:
+            if hasattr(self,'heights') and 0<=n<len(self.elevations):
+                if self.elevations[n]:
+                    self.heights[n]=self.elevations[n]
+                    changed=True
+                if self.slopes[n]:
+                    self.ramps.add(n)
+                    changed=True
+                if n in self.rock_tiles:self.rocks.add(n)
             if n<len(self.roads) and self.roads[n]:
                 self.paths.add(n)
                 changed=True
@@ -119,6 +135,8 @@ class Atlas:
         tmp=target.with_suffix('.tmp')
         tmp.write_text(json.dumps(dict(roads=sorted(self.paths),objects=list(self.features.values()),
                                        blocked=sorted(self.blocked),mirrored=sorted(getattr(self,'mirrored',())),
+                                       oriented=True,rocks=sorted(getattr(self,'rocks',())),
+                                       heights=getattr(self,'heights',{}),ramps=sorted(getattr(self,'ramps',())),
                                        guards=guards,
                                        partial=partial),separators=(',',':')),encoding='utf8')
         tmp.replace(target)
