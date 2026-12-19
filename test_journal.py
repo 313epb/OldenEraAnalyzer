@@ -259,3 +259,38 @@ class OverlayTests(unittest.TestCase):
         second.finish()
         self.assertEqual(c.find_all(),(fog,entry,compass,hero,route,road))
         self.assertFalse(c.find_withtag('guard'))
+
+class HeroCardTests(unittest.TestCase):
+    def test_scout_card_shows_recorded_army_without_waiting_for_saves(self):
+        import tkinter as tk
+        from unittest.mock import Mock,patch
+        import hero_doll
+        root=tk.Tk()
+        self.addCleanup(root.destroy)
+        root.withdraw()
+        icons=Mock()
+        icons.get.return_value=None
+        card=hero_doll.Doll(root,icons,pinned=True)
+        self.addCleanup(card.hide)
+        hero={'sid':'hero','army':{'skeleton':25,'flicker':8}}
+        with patch.object(hero_doll.threading,'Thread'),patch.object(hero_doll,'labels',return_value={}):
+            card.open_snapshot((hero,'1',2,1000,'0'))
+            canvas=card.win.winfo_children()[0]
+            text=[canvas.itemcget(i,'text') for i in canvas.find_all() if canvas.type(i)=='text']
+            self.assertIn('× 25',text)
+            self.assertIn('× 8',text)
+            self.assertIsNotNone(card.timer)
+            card.hide()
+            self.assertIsNone(card.timer)
+
+    def test_battle_card_counts_only_own_living_units(self):
+        from types import SimpleNamespace
+        from analyzer import App
+        frame=dict(heroes=[dict(hero='example',equipment=[None]*14)],
+                   time='2026-01-01T12:00:00',units=[
+                       dict(unit='a',side=0,initial_count=3),
+                       dict(unit='a',side=0,initial_count=5),
+                       dict(unit='b',side=0,initial_count=0),
+                       dict(unit='other',side=1,initial_count=20)])
+        view=SimpleNamespace(f=frame,selection_key=(('game','1'),None,2),r=True)
+        self.assertEqual(App.battle_hero(view)[0]['army'],{'a':8})

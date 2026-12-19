@@ -647,6 +647,18 @@ class App:
                 if previous and previous.get('equipment') is not None:
                     hero=dict(hero,equipment=previous['equipment'],preset=previous.get('preset'),skills=hero.get('skills') or previous.get('skills'))
                 break
+        if 'units' in self.f:
+            army={}
+            for unit in self.f['units']:
+                if unit.get('side')!=0 or not unit.get('unit'):continue
+                qty=number(unit)
+                if qty is None:
+                    army=None
+                    break
+                if qty>0:
+                    sid=unit['unit']
+                    army[sid]=army.get(sid,0)+qty
+            hero=dict(hero,army=army)
         return hero,game[1],day,stamp,None
 
     def show(self):
