@@ -100,7 +100,7 @@ class App:
         self.scout_button=button(self.scouting.status.master,'Выбрать процесс…',self.capture,BLUE)
         self.scout_button.pack(side='right',padx=12)
         top=line(w,BG);top.pack(fill='x',padx=18,pady=12)
-        label(top,'◆   OLDEN ERA',GOLD,14,True).pack(side='left',padx=(0,22))
+        label(top,'◆   БОЁВКА',GOLD,14,True).pack(side='left',padx=(0,22))
         self.mode=button(top,'По действиям  ▾',self.mode_toggle)
         self.mode.pack(side='left')
         self.record=button(top,'Выбрать процесс…',self.capture,BLUE)
