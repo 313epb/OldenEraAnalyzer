@@ -30,7 +30,7 @@ def synchronize(events,frames):
   yield dict(seq=seq,observed=e['observed'],name=m[2],text=e['text'],prior_frame=before or None,
              next_frame=before+1 if before<len(frames) else None,nearby_changes=nearby)
 def export(folder):
- def load(name):return [json.loads(l) for l in (folder/name).read_text(encoding='utf8').splitlines()]
- data=list(synchronize(load('events.jsonl'),load('positions.jsonl')))
+ from replay import records
+ data=list(synchronize(records(folder/'events.jsonl'),records(folder/'positions.jsonl')))
  (folder/'casts.json').write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding='utf8')
  return data

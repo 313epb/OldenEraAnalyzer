@@ -1,6 +1,7 @@
 from battle_stats import details,hero_state,text
 from moves import board,options
 from damage import predict,write_table
+from replay import pack_position,POSITION_INTERVAL
 """Read tactical placement and live hexes for the current Olden Era build."""
 import json,struct,datetime,time
 from oe_log import q,read,name
@@ -69,6 +70,7 @@ class Tracker:
   self.path=folder/'positions.jsonl'
   self.b=0
   self.prev=None
+  self.frame_step=0
   self.graph=None
   self.session_info=None
   self.gear=None
@@ -104,8 +106,14 @@ class Tracker:
    if frame!=self.prev:
     from fairplay import require_play
     require_play(self.world)
-    with self.path.open('a',encoding='utf8') as f:
-     f.write(json.dumps(dict(after_event=seq,time=datetime.datetime.now().isoformat(timespec='milliseconds'),**frame),separators=(',',':'))+'\n')
-    write_table(self.path.parent/"current_turn.txt",frame)
+    data=pack_position(frame,self.prev,self.frame_step)
+    stamp=datetime.datetime.now().isoformat(timespec='milliseconds')
+    with self.path.open('a',encoding='utf8',newline='\n') as f:
+     f.write(json.dumps(dict(after_event=seq,time=stamp,**data),separators=(',',':'))+'\n')
+    self.frame_step=(data.get('frame_step',0)+1)%POSITION_INTERVAL
+    if (not self.prev or frame['active']!=self.prev['active']
+        or frame['predictions']!=self.prev['predictions']
+        or any(u.get('shackled') for u in frame['units']+self.prev['units'])):
+     write_table(self.path.parent/"current_turn.txt",frame)
     self.prev=frame
   except (ValueError,struct.error):return

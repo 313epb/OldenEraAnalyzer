@@ -37,7 +37,65 @@ def lines(path):
     if not path.exists():return []
     return path.read_text(encoding='utf-8-sig',errors='replace').splitlines()
 
+POSITION_INTERVAL=32
+
+
+def pack_position(frame,previous,step):
+    """Keep regular complete frames and write only changed fields between them."""
+    if not previous or not step or previous.keys()!=frame.keys():return frame
+    data={'frame_step':step}
+    for key,value in frame.items():
+        old=previous[key]
+        if value==old:continue
+        if key=='units' and len(old)==len(value):
+            changes={}
+            for i,(before,after) in enumerate(zip(old,value)):
+                if before==after:continue
+                if before.get('uid')!=after.get('uid') or before.keys()!=after.keys():break
+                changes[i]={k:v for k,v in after.items() if before[k]!=v}
+            else:
+                data['unit_changes']=changes
+                continue
+        data[key]=value
+    return data
+
+
+def position_records(lines):
+    """Read both full JSONL and compact records. Never patch across a gap."""
+    previous=None
+    step=0
+    for line in lines:
+        try:
+            row=json.loads(line)
+            if not isinstance(row,dict):raise ValueError('invalid battle frame')
+            if 'frame_step' in row:
+                index=row.pop('frame_step')
+                if previous is None or index!=step+1 or not 1<=index<POSITION_INTERVAL:
+                    previous=None
+                    continue
+                changes=row.pop('unit_changes',{})
+                if 'units' not in row:
+                    units=[unit.copy() for unit in previous['units']]
+                    for key,fields in changes.items():
+                        i=int(key)
+                        if not 0<=i<len(units):raise ValueError('invalid unit index')
+                        units[i].update(fields)
+                    row['units']=units
+                row={**previous,**row}
+                step=index
+            else:step=0
+        except (ValueError,TypeError,KeyError,IndexError,AttributeError):
+            previous=None
+            continue
+        previous=row
+        yield row
+
+
 def records(path):
+    if path.name=='positions.jsonl':
+        if not path.exists():return []
+        with path.open(encoding='utf-8-sig',errors='replace') as source:
+            return list(position_records(source))
     result=[]
     for line in lines(path):
         try:result.append(json.loads(line))
