@@ -432,6 +432,7 @@ class Scouting:
         self.mapstamp=self.atlas_stamp(path)
         atlas=json.loads(path.with_suffix('.map.json').read_bytes()) if self.mapstamp else {}
         self.objects=atlas.get('objects',[])
+        self.mirrored=set(atlas.get('mirrored',[]))
         self.guard_log=self.recorded_guards if self.recorded_guards is not None else atlas.get('guards')
         # A session already running before range recording can have a supplement.
         supplement=path.with_suffix('.ranges.json')
@@ -539,7 +540,7 @@ class Scouting:
         self.guard_button.config(text='⚔ '+str(len(self.guards)) if self.guard_log is not None else '⚔ —',
                                  state='normal' if self.guard_log is not None else 'disabled')
         standing=[o for o in self.visible if o[3] is None or o[3]>stamp]
-        buildings=structures(standing,self.records[0]['w'],self.records[0]['h']) if standing else set()
+        buildings=structures(standing,self.records[0]['w'],self.records[0]['h'],self.mirrored) if standing else set()
         visited={h['node'] for row in self.records[:end] for h in row['heroes'].values()}
         self.city_slots={}
         for node,sid,_,_ in standing:

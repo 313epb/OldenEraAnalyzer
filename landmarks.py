@@ -42,7 +42,10 @@ class Atlas:
         objects=q(d+16)
         refs={integer(p+16):p for i in range(16,272,8)
               for p in items(q(objects+i),limit=20000) if p}
+        from terrain import site_shape
         self.by_node={}
+        self.mirrored=set()
+        self.flipped_ids=set()
         self.obstacles=set()
         self.blocked=set()
         config=masks()
@@ -56,7 +59,11 @@ class Atlas:
                         tiles=footprint(node,w,h,entry[1])
                         self.obstacles.update(tiles)
                 continue
-            for oid,node in zip(array(q(group+24)),nodes):
+            ids=array(q(group+24))
+            if site_shape(sid) and q(group+40):
+                flags=array(q(group+40),'B')
+                self.flipped_ids.update(oid for oid,flag in zip(ids,flags) if flag==10)
+            for oid,node in zip(ids,nodes):
                 if oid in refs and 0<=node<w*h:
                     self.by_node.setdefault(node,[]).append((oid,sid,refs[oid]))
         self.features={}
@@ -82,6 +89,7 @@ class Atlas:
                 if sid.startswith('resource_') and name(q(p))=='ObjRes':
                     amounts=items(q(p+104))
                     if len(amounts)==1:amount=integer(amounts[0]+24)
+                if oid in self.flipped_ids:self.mirrored.add(n)
                 self.features[oid]=[n,sid,amount,None]
                 self.pending[oid]=p
                 if name(q(p))=='ObjEventBank':
@@ -110,7 +118,7 @@ class Atlas:
         target=path.with_suffix('.map.json')
         tmp=target.with_suffix('.tmp')
         tmp.write_text(json.dumps(dict(roads=sorted(self.paths),objects=list(self.features.values()),
-                                       blocked=sorted(self.blocked),
+                                       blocked=sorted(self.blocked),mirrored=sorted(getattr(self,'mirrored',())),
                                        guards=guards,
                                        partial=partial),separators=(',',':')),encoding='utf8')
         tmp.replace(target)

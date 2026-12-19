@@ -27,14 +27,41 @@ def masks():
             masks[sid]=(file!='4_interactables',offsets)
     return masks
 
+@lru_cache(maxsize=1)
+def site_shapes():
+    from game_assets import z
+    rows=json.loads(z.read('DB/map/objects/4_interactables.json').decode('utf-8-sig'),strict=False)['array']
+    shapes={}
+    for row in rows:
+        sid=row['id']
+        if sid.endswith('_city') or (row.get('nodes') or []).count(1)<2:continue
+        width=row['sizeX']
+        # The recorded node is on the north row, including for mirrored sites.
+        for mirrored in (False,True):
+            cells={1:[],2:[]}
+            for i,kind in enumerate(row['nodes']):
+                if kind not in cells:continue
+                dx=i%width-row.get('pivotX',0)
+                if mirrored and row.get('canBeMirrored'):dx=row.get('flippedOffset',0)-dx
+                cells[kind].append((dx,-(i//width)))
+            shapes[sid,mirrored]=(tuple(cells[1]),tuple(cells[2]))
+    return shapes
+
+def site_shape(sid,mirrored=False):
+    return site_shapes().get((sid.removeprefix('custom_'),mirrored))
+
 def footprint(node,w,h,offsets):
     x,z=node%w,node//w
     return {node+dx+dz*w for dx,dz in offsets if 0<=x+dx<w and 0<=z+dz<h}
 
-def structures(objects,w,h):
+def structures(objects,w,h,mirrored=()):
     result=set()
     config=masks()
     for node,sid,count,removed in objects:
+        shape=site_shape(sid,node in mirrored)
+        if shape:
+            result.update(footprint(node,w,h,shape[0]))
+            continue
         entry=config.get(sid)
         if entry and not entry[0] and len(entry[1])>1:
             result.update(footprint(node,w,h,entry[1]))

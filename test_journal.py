@@ -155,6 +155,20 @@ class LoggerTests(unittest.TestCase):
         steps=timeline(SimpleNamespace(frames=frames,log=log))
         self.assertEqual([(s['kind'],s['frame']) for s in steps],[('start',0),('hatch',1)])
 
+    def test_gorge_at_northern_anchor(self):
+        from terrain import site_shape,footprint,structures
+        try:site_shape('the_gorge')
+        except FileNotFoundError:self.skipTest('Requires installed game data')
+        w=176
+        obj=[(27432,'the_gorge',None,None)]
+        body=structures(obj,w,w)
+        self.assertEqual(body,{27432,27433,27256,27257})
+        entries=footprint(27432,w,w,site_shape('the_gorge')[1])
+        self.assertEqual(entries,{154+154*w,154+153*w,153+153*w})
+        self.assertFalse(body & entries)
+        self.assertEqual(len(site_shape('dragon_utopia')[0]),9)
+        self.assertIn((-1,-1),site_shape('the_gorge',True)[1])
+
     def test_blocked_modes(self):
         from fairplay import allowed,require_play
         import struct,sys
