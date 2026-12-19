@@ -74,6 +74,9 @@ class Icons:
         key=(sid,size,style,border,gone)
         if key in self.cache:return self.cache[key]
         img=self.map_sprite(path) if style in ("tile","tooltip") else self.source(path)
+        if sid.startswith('magic_amplifier_') and style in ('tile','tooltip'):
+            # These four 64px icons share a central scroll and a noisy grass border.
+            img=img.crop((12,3,54,61))
         if gone:img=ImageEnhance.Color(img).enhance(.12)
         img=ImageEnhance.Brightness(img).enhance(.77 if gone else 1.18)
         n=size*3

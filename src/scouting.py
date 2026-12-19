@@ -135,7 +135,7 @@ from tkinter import messagebox
 from scout_archive import Library
 from scout_icons import Icons
 from factions import FACTIONS
-from scout_map import Map,caption,bounds,FRAMES,category
+from scout_map import Map,caption,bounds,FRAMES,category,AMPLIFIERS
 from terrain import structures,city_gate,city_slots
 from datetime import datetime
 
@@ -434,9 +434,20 @@ class Scouting:
         self.scale.pack(fill='x',expand=True,side='left',padx=(10,4))
         legend=tk.Frame(middle,bg=PANEL)
         legend.pack(side='bottom',pady=(4,0))
+        self.legend_buttons={}
+        self.legend_targets={}
+        self.last_legend=None
         for txt,(color,sid) in FRAMES.items():
             icon=self.icons.get(sid,22,'tile',color)
-            label(legend,' '+txt,color,9,image=icon or '',compound='left').pack(side='left',padx=4)
+            b=button(legend,' '+txt,lambda kind=txt:self.next_legend(kind),color)
+            b.config(font=('Segoe UI',9),image=icon or '',compound='left',bg=PANEL,
+                     padx=3,pady=2,state='disabled',disabledforeground=DIM)
+            self.legend_buttons[txt]=b
+        def arrange_legend(event):
+            cols=len(FRAMES) if event.width>=sum(b.winfo_reqwidth() for b in self.legend_buttons.values())+8 else 4
+            for i,b in enumerate(self.legend_buttons.values()):
+                b.grid(row=i//cols,column=i%cols)
+        middle.bind('<Configure>',arrange_legend,add='+')
         from hero_doll import Doll
         self.doll=Doll(parent,self.icons)
         self.pinned_doll=Doll(parent,self.icons,pinned=True)
@@ -822,7 +833,32 @@ class Scouting:
         self.key=k
         self.show_detail()
 
+    def next_legend(self,kind):
+        targets=self.legend_targets.get(kind)
+        if not targets:return
+        key=self.path,self.day,self.stage,self.overview,kind,targets
+        index=(self.last_legend[1]+1)%len(targets) if self.last_legend and self.last_legend[0]==key else 0
+        self.last_legend=key,index
+        target=targets[index]
+        self.stop()
+        self.cancel_wheel()
+        self.canvas.center_object(*target,index,len(targets))
+        for item,entry in self.important_rows.items():
+            if entry==target:
+                self.important_list.focus(item)
+                self.important_list.selection_set(item)
+                self.important_list.see(item)
+                break
+
     def update_important(self,standing):
+        targets=defaultdict(set)
+        for node,sid,_,_ in standing:
+            kind=category(sid)
+            if kind in FRAMES:targets[kind].add((node,sid))
+        self.legend_targets={kind:tuple(sorted(values)) for kind,values in targets.items()}
+        for kind,b in self.legend_buttons.items():
+            enabled=kind in self.legend_targets
+            b.config(state='normal' if enabled else 'disabled',cursor='hand2' if enabled else '')
         groups=important_objects(standing,self.bank_sizes if standing else {})
         width=self.records[0]['w'] if self.records else 1
         key=self.path,width,groups
@@ -970,7 +1006,8 @@ class Scouting:
             t.insert('end',('Открыто на карте' if self.overview or self.stage else 'Видно на старте')+'\n','head')
             for sid,amount in sorted(sites.most_common(),key=lambda entry:category(entry[0]) not in FRAMES):
                 start=t.index('end-1c')
-                icon=self.icons.get(sid,24,'tile')
+                border=AMPLIFIERS[sid][1] if sid in AMPLIFIERS else None
+                icon=self.icons.get(sid,24,'tile',border)
                 if icon:t.image_create('end',image=icon,align='center',pady=2)
                 t.insert('end','  '+caption(sid)+(f'  ×{amount}' if amount>1 else '')+'\n')
                 link(start,locations[sid])

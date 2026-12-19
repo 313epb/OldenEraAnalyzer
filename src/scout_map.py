@@ -23,6 +23,13 @@ def project(node,w,frame,scale,ox,oy):
     x0,_,_,z1=frame
     return ox+(node%w-x0+.5)*scale,oy+(z1-node//w+.5)*scale
 
+# School order from DB/objects_logic/magic_mines.
+AMPLIFIERS={
+    'magic_amplifier_1':('Усилитель магии ночи','#c395ff'),
+    'magic_amplifier_2':('Усилитель магии дня','#ffce62'),
+    'magic_amplifier_3':('Усилитель арканной магии','#91baff'),
+    'magic_amplifier_4':('Усилитель первородной магии','#ff8165'),
+}
 FRAMES={
     'Банк':('#ff895c','jousting_range'),
     'Трофеи':('#58ceff','black_tower'),
@@ -30,6 +37,7 @@ FRAMES={
     'Пандора':('#d395ff','pandora_box'),
     'Артефакт':('#ffda53','shoddy_shield_artifact'),
     'Привал':('#ff91bc','stables'),
+    'Усилитель':('#c395ff','magic_amplifier_1'),
 }
 
 @lru_cache(maxsize=2)
@@ -42,6 +50,7 @@ def guarded_banks(reward='unit'):
 
 @lru_cache(maxsize=4096)
 def category(sid):
+    if sid in AMPLIFIERS:return 'Усилитель'
     if sid in ('mana_well','tavern','stables','watchtower'):return 'Привал'
     if sid.startswith('barracks_'):return 'Нычка'
     if sid=='pandora_box':return 'Пандора'
@@ -55,6 +64,7 @@ def category(sid):
     return 'Объект'
 
 def caption(sid):
+    if sid in AMPLIFIERS:return AMPLIFIERS[sid][0]
     return labels().get(sid+'_name',labels().get(sid,'Город' if sid.endswith('_city') else sid.replace('_',' ')))
 
 @lru_cache(maxsize=24)
@@ -439,7 +449,8 @@ class Map(tk.Canvas):
                 movable.append(obj)
                 continue
             if shape and len(shape[0])==1:
-                fixed[n,sid]=(*xy(n),max(9,min(32,scale)))
+                minimum=22 if sid in AMPLIFIERS else 9
+                fixed[n,sid]=(*xy(n),max(minimum,min(32,scale)))
                 continue
             if shape and kind!='Город':
                 for tile in footprint(n,w,view.records[0]['h'],shape[0]) & view.seen:
@@ -484,6 +495,7 @@ class Map(tk.Canvas):
             new=n in view.new_cells
             gone=removed is not None and removed<=view.until
             border=FRAMES[kind][0] if kind in FRAMES else '#54858a' if new else '#425769'
+            if sid in AMPLIFIERS:border=AMPLIFIERS[sid][1]
             if gone:border='#384e60'
             if kind=='Город':border=GOLD
             if (px,py)!=(x,y):
@@ -497,7 +509,7 @@ class Map(tk.Canvas):
             if new and not gone and kind in FRAMES:
                 r=d*.36
                 scene.item('oval',px+r-2,py-r-2,px+r+2,py-r+2,outline=BASE,fill=MINT)
-            prefix=kind+' · ' if kind in FRAMES else ''
+            prefix=kind+' · ' if kind in FRAMES and sid not in AMPLIFIERS else ''
             self.mapping[item]=(sid,prefix+caption(sid)+(f' ×{count}' if count else '')+('  ·  исчезло' if gone else '  ·  открыто' if new else ''))
             level=getattr(view,'bank_sizes',{}).get(bank_mark(n,sid))
             if level is not None:
