@@ -966,7 +966,7 @@ class App:
         dialog.title('Выбор процесса Olden Era')
         dialog.transient(self.w)
         dialog.configure(bg=BG)
-        label(dialog,'Выберите игру для записи локальной партии. Только чтение.',INK).pack(padx=18,pady=12)
+        label(dialog,'Выберите игру. В сети записываются только ваши точки из журнала.',INK).pack(padx=18,pady=12)
         body=line(dialog,BG)
         body.pack(fill='x',padx=18)
         def choose(identity):
@@ -984,7 +984,7 @@ class App:
             self.retry=self.next_scan=0
             for btn in (self.record,self.scout_button):
                 btn.config(text=f'Стоп · PID {identity[0]}')
-            self.status.config(text='Ожидаю локальную партию')
+            self.status.config(text='Ожидаю партию')
             self.poll()
         def refresh():
             for child in body.winfo_children():child.destroy()
@@ -1058,15 +1058,28 @@ class App:
                 creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0),stderr=subprocess.DEVNULL)
             self.resume_log=None
             self.scan_time=time.time()
+        net_path=None
+        if self.auto and session and session.network and session.can_log_points():
+            try:net_path=session.save_points(self.scouting.library.root)
+            except (OSError,ValueError):pass
         # The idle archive has no writer. Imports, deletes and restores explicitly refresh it.
         if self.auto or self.scouting.active_path:self.scouting.refresh()
         previous=self.scouting.active_path
         self.scouting.active_path=None
-        text='Ожидаю локальную партию' if self.auto else 'Запись выключена'
+        text='Ожидаю партию' if self.auto else 'Запись выключена'
         if self.auto and session and session.network:
             side=f'Моя сторона {session.side+1}' if session.side is not None else 'Своя сторона не определена'
             day=f' · День {session.day}' if session.day else ''
-            text=f'Сетевая партия · {side}{day} · Запись отключена'
+            state='Запись отключена'
+            if net_path:
+                self.scouting.active_path=net_path
+                state=f'Свои точки: {session.written}'
+                if previous!=net_path and self.scouting.overview and net_path in self.scouting.library.index:
+                    info=self.scouting.library.index[net_path]
+                    key=info['game'],net_path,max(info['days'])
+                    if key in self.day_nodes:self.select_context(key)
+            elif session.can_log_points() and not session.points:state='Жду своих взаимодействий'
+            text=f'Сеть · {side}{day} · {state}'
             self.status.config(text=text)
         if self.auto and session and session.loading:text='Загрузка карты · запись на паузе'
         if self.adventure:

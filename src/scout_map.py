@@ -271,7 +271,7 @@ class Map(tk.Canvas):
             if active or view.overview:
                 for a,b in zip(path,path[1:]):
                     if a not in view.seen or b not in view.seen:continue
-                    gap=max(abs(a%w-b%w),abs(a//w-b//w))>1
+                    gap=getattr(view,'network',False) or max(abs(a%w-b%w),abs(a//w-b//w))>1
                     if active:self.create_line(*xy(a),*xy(b),fill='#142332',width=6,dash=(4,4) if gap else ())
                     self.create_line(*xy(a),*xy(b),fill=GOLD if active else '#94b0bf',width=3 if active else 1,dash=(4,4) if gap else ())
                 if path[0] in view.seen and len(path)>1:

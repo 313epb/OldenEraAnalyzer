@@ -380,6 +380,7 @@ class Scouting:
         self.canvas.bind('<MouseWheel>',self.zoom_wheel)
 
     def hero_data(self,key):
+        if getattr(self,'network',False):return
         if self.records and key and key in self.stats:
             return self.stats[key]['hero'],self.records[0].get('seed'),self.day,self.until,key
 
@@ -508,12 +509,22 @@ class Scouting:
                 if 'guards' in data:
                     if self.recorded_guards is None:self.recorded_guards=[]
                     apply_guards(self.recorded_guards,self.active_guards,data)
+                elif 'point' in data:
+                    prev=self.records[-1] if self.records else None
+                    sid,node=data['point']
+                    heroes=dict(prev['heroes']) if prev and prev['day']==data['day'] else {}
+                    heroes[data['active']]=dict(sid=sid,node=node,mp=0,xp=0,army={})
+                    data.update(heroes=heroes,battle=False,res={},new=[node])
+                    self.records.append(data)
                 else:self.records.append(decode(data,self.records[-1] if self.records else None))
                 self.offset+=len(raw)
         if not self.records:return
         self.inode=stat.st_ino
         self.stamp=path,stat.st_size,stat.st_mtime_ns
         self.path=path
+        self.network=self.records[0].get('network',False)
+        if self.network:
+            self.records[0]['zone']={r['point'][1] for r in self.records}
         self.zone=set(self.records[0]['zone'])
         self.mapstamp=self.atlas_stamp(path)
         atlas=json.loads(path.with_suffix('.map.json').read_bytes()) if self.mapstamp else {}
@@ -549,10 +560,19 @@ class Scouting:
                 self.tree.focus(leaf)
                 self.tree.see(leaf)
         self.runs=movements(self.records,self.day)
+        if self.network:
+            self.runs=[]
+            last={}
+            for i,r in enumerate(self.records):
+                if r['day']!=self.day:continue
+                k=r['active']
+                node=r['point'][1]
+                self.runs.append(dict(hero=k,start=i,end=i+1,path=[last[k],node] if k in last else [node]))
+                last[k]=node
         for run in self.runs:
             if run.get('casts'):
                 run['detail'],run['target']=cast_details(self.records,run,self.guard_log or ())
-        self.battles=battle_links(self.records,self.day,getattr(self,'entries',[]))
+        self.battles=[] if self.network else battle_links(self.records,self.day,getattr(self,'entries',[]))
         w=self.records[0]['w']
         self.zone_frame=bounds(self.zone,w)
         # Size the viewport once for the day; only the fog changes during playback.
@@ -658,15 +678,19 @@ class Scouting:
             sid=st['hero']['sid']
             mana=st['hero'].get('mana')
             suffix=f' · Мана {mana}' if mana is not None else ''
+            summary='' if self.network else f"   ·   {st['mp']} ОД{suffix}"
             self.list.insert('','end',iid=k,image=self.icons.get(sid,27,'portrait') or '',
-                             text=f"  {n+1}   {labels().get(sid,sid)}   ·   {st['mp']} ОД{suffix}")
+                             text=f"  {n+1}   {labels().get(sid,sid)}{summary}")
         if self.key:
             self.list.selection_set(self.key)
             self.list.see(self.key)
         desc='Весь ход' if self.overview else f'Этап {i} / {len(self.runs)}' if i else 'Начало хода'
         detail='✦ '+spell_title(self.current_cast) if self.current_cast else f'+{len(self.new_cells)} клеток'
+        if self.network:detail='Свои взаимодействия'
         self.progress.config(text=f'{desc}   ·   {detail}')
         self.info.config(text=f"{self.records[0]['title']}   /   День {self.day}    ·    Разведано {len(self.seen)} из {len(self.zone)}  ({len(self.seen)/max(1,len(self.zone)):.1%})")
+        if self.network:
+            self.info.config(text=f"{self.records[0]['title']} · День {self.day} · Только свои точки")
         self.show_detail()
 
     def clear_links(self):
@@ -715,6 +739,18 @@ class Scouting:
             st=self.stats[self.key]
             h=st['hero']
             self.hero.config(text='  '+labels().get(h['sid'],h['sid']),image=self.icons.get(h['sid'],38,'portrait',GOLD) or '')
+            if self.network:
+                width=self.records[0]['w']
+                points=[self.records[run['start']] for i,run in enumerate(self.runs,1)
+                        if run['hero']==self.key and (self.overview or i<=max(1,self.stage))]
+                self.metrics.config(text=f'Подтверждённых взаимодействий: {len(points)}')
+                block('Точки героя','\n'.join(datetime.fromtimestamp(row['time']).strftime('%H:%M:%S')+
+                      f"  ·  [{row['point'][1]%width}, {row['point'][1]//width}]" for row in reversed(points)))
+                t.insert('end','Пунктир соединяет известные позиции. Промежуточные шаги и бои в сетевой журнал не записываются.','note')
+                t.config(state='disabled')
+                t.yview_moveto(0)
+                self.draw()
+                return
             preset=f"  ·  Набор {h['preset']+1}" if h.get('preset') in (0,1,2) else ''
             if 'mana' in h:preset=f" · Мана {h['mana']}"+preset
             self.metrics.config(text=f"{st['mp']} ОД · Осталось {h['mp']} · {h['xp']} опыта{preset}",wraplength=280)
@@ -770,7 +806,7 @@ class Scouting:
         if self.guard_log is None:t.insert('end','В записи нет данных об охране.\n','note')
         else:t.insert('end','⚔ Наведи на мечи, чтобы увидеть состав охраны и примерную зону контроля.\n','note')
         if self.partial_terrain:t.insert('end','В старой записи отмечены только занятые зданиями клетки.\n\n','note')
-        t.insert('end','В городе два места. Позиции героев у ворот и внутри оценены по порядку прибытия. Тёмные контуры — преграды. Пунктир — пропущенные позиции. Наведи курсор на знак для подробностей. Колесо мыши переключает этапы. Перетаскивание двигает карту.','note')
+        t.insert('end','В городе два места. Позиции героев у ворот и внутри оценены по порядку прибытия. Тёмные контуры — преграды. Пунктир — пропущенные позиции. Наведи курсор на знак для подробностей. Колесо мыши меняет масштаб. Перетаскивание двигает карту.','note')
         t.config(state='disabled')
         t.yview_moveto(0)
         self.draw()

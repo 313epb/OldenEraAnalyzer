@@ -1,5 +1,5 @@
 from app_paths import DATA, APP
-"""Read only local session lifecycle lines. No save mutation."""
+"""Session lifecycle and explicitly attributed personal map interactions."""
 import json,re,datetime as dt
 import os
 from pathlib import Path
@@ -18,6 +18,11 @@ class Session:
         self.loading=False
         self.clear()
     def clear(self):
+        self.points=[]
+        self.net_mode=self.ready=self.normal=False
+        self.pending_point=0
+        self.point_file=None
+        self.written=0
         self.local=False
         self.network=False
         self.title='Карта'
@@ -43,13 +48,22 @@ class Session:
             self.generation+=1
         if '[GameLoading] All players ready' in line:
             self.loading=False
+            self.ready=True
+        if line.startswith('showLastDayMode:'):
+            self.normal=line=='showLastDayMode: False'
         if line.startswith('play: '):
+            self.net_mode=line=='play: Net'
             if line.strip()!='play: Local':self.network=True
             self.local=not self.network
             if self.network:self.active=None
         if line.startswith('title: '):self.title=line[7:].strip() or 'Карта'
         if line.startswith('mySides:'):
-            match=re.search(r'\[\s*(\d+)\s*\]',line)
+            match=re.fullmatch(r'mySides:\s*\[\s*(\d+)\s*\]',line.strip())
+            if self.points and (not match or int(match[1])!=self.side):
+                self.normal=False
+                self.points.clear()
+                self.point_file=None
+                self.written=0
             self.side=int(match[1]) if match else None
             self.player={}
             if not match:
@@ -80,6 +94,52 @@ class Session:
         if 'ModeBattle.OnEnd' in line and self.active:
             self.active['end']=self.date.isoformat()+'T'+self.prev
             self.active=None
+    def can_log_points(self):
+        return (self.network and self.net_mode and self.normal and self.ready and not self.loading
+                and self.side is not None and self.day and self.seed and not self.local)
+
+    def point_line(self,line):
+        if not self.can_log_points():return
+        if line.endswith(b'[SessionWorld] Complete interaction hero and object,'):
+            self.pending_point=2
+            return
+        if not self.pending_point:return
+        self.pending_point-=1
+        if self.pending_point or not line.startswith(b'hero id: '):return
+        if b', side id: %d, '%self.side not in line:return
+        match=re.fullmatch(rb'hero id: (\d{1,9}), sid: ([\w-]{1,100}), side id: (\d{1,3}), node: (\d{1,8})',line)
+        if not match or int(match[3])!=self.side:return
+        stamp=dt.datetime.fromisoformat(self.date.isoformat()+'T'+self.prev).timestamp()
+        self.points.append((stamp,self.day,match[1].decode(),match[2].decode(),int(match[4])))
+
+    def save_points(self,root):
+        if not self.can_log_points():return None
+        if not self.points or self.written==len(self.points):return self.point_file
+        size=template_size(self.title)
+        if not size:return None
+        w,h=size
+        first=dt.datetime.fromtimestamp(self.points[0][0])
+        root.mkdir(exist_ok=True,parents=True)
+        path=root/(first.strftime('%Y%m%d-%H%M%S-%f')+'%03d.jsonl'%self.side)
+        rows=[]
+        for stamp,day,key,sid,node in self.points:
+            if node>=w*h:return None
+            row=dict(day=day,time=stamp,active=key,point=[sid,node])
+            if not rows:
+                row.update(network=True,title=self.title+' · Сеть',seed=str(self.seed),w=w,h=h,**self.player)
+            rows.append(json.dumps(row,separators=(',',':'))+'\n')
+        data=''.join(rows).encode()
+        # A restarted Logger may replay the same log. Append only an exact continuation.
+        if path.exists():
+            previous=path.read_bytes()
+            if not data.startswith(previous):return None
+            with path.open('ab') as out:out.write(data[len(previous):])
+        else:
+            with path.open('xb') as out:out.write(data)
+        self.written=len(self.points)
+        self.point_file=path
+        return path
+
     def refresh(self):
         with self.file.open('rb') as f:
             end=f.seek(0,2)
@@ -93,7 +153,15 @@ class Session:
                 # transitions even if no battle occurred near midnight.
                 line=raw.lstrip()
                 if line.startswith(b'\xef\xbb\xbf'):line=line[3:].lstrip()
-                if not (line.startswith(PREFIXES) or b'ModeBattle.' in line or
+                if self.net_mode:
+                    if b'[SessionWorld] Complete interaction hero and object,' in line:
+                        self.feed(line.decode('utf8',errors='replace').strip())
+                    if self.pending_point or b'Complete interaction hero and object,' in line:
+                        self.point_line(line.strip())
+                    if b'[GameLoading]' in line or b'[Config] StartInfo:' in line:self.pending_point=0
+                    if any(token in line for token in (b'[SessionWorld] Game over',b'[SessionWorld] Game ended',b'[Cheat]')):
+                        self.normal=False
+                if not (line.startswith(PREFIXES) or line.startswith(b'showLastDayMode:') or b'ModeBattle.' in line or
                         b'Start new day:' in line or b'RandomSeed:' in line or
                         b'[Config] StartInfo:' in line or b'[GameLoading]' in line):
                     if line.startswith((b'[23:',b'[00:')):
@@ -103,6 +171,17 @@ class Session:
                         self.prev=hour
                     continue
                 self.feed(line.decode('utf-8',errors='replace').strip())
+
+@lru_cache(maxsize=32)
+def template_size(title):
+    try:
+        from game_assets import core
+        if not title or any(ch in title for ch in '/\\:'):return None
+        path=core.parent/'map_templates'/(title+'.rmg.json')
+        data=json.loads(path.read_text('utf-8-sig'),strict=False)
+        w,h=data['sizeX'],data['sizeZ']
+        if data['name']==title and 0<w<=1024 and 0<h<=1024:return w,h
+    except (OSError,ValueError,TypeError,KeyError):pass
 
 class Monitor:
     def __init__(self,logs=LOGS):
