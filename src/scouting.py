@@ -271,10 +271,19 @@ class Scouting:
         for txt,(color,sid) in FRAMES.items():
             icon=self.icons.get(sid,22,'tile',color)
             label(legend,' '+txt,color,9,image=icon or '',compound='left').pack(side='left',padx=4)
+        from hero_doll import Doll
+        self.doll=Doll(parent,self.icons)
+        self.doll.bind(self.hero,lambda e:self.hero_data(self.key))
+        self.doll.bind(self.list,lambda e:self.hero_data(self.list.identify_row(e.y)))
         self.canvas=Map(middle)
+        self.doll.bind(self.canvas,lambda e:self.hero_data(self.canvas.hero_at(e)))
         self.canvas.pack(fill='both',expand=True,padx=8)
         self.canvas.bind('<Configure>',lambda e:self.draw())
         self.canvas.bind('<MouseWheel>',lambda e:self.step(1 if e.delta<0 else -1))
+
+    def hero_data(self,key):
+        if self.records and key and key in self.stats:
+            return self.stats[key]['hero'],self.records[0].get('seed'),self.day,self.until,key
 
     def refresh(self,force=False):
         paths=sorted(ROOT.glob('*.jsonl'),key=lambda p:p.stem,reverse=True)
@@ -489,6 +498,7 @@ class Scouting:
         self.show(len(self.runs))
 
     def show(self,i):
+        self.doll.hide()
         self.stage=i
         self.scale.set(i)
         run=self.runs[i-1] if i and not self.overview else None

@@ -68,6 +68,7 @@ def record(b=0):
  print('Connected',pid,folder,flush=True)
  tracker=Tracker(folder)
  tracker.b=b
+ tracker.session_info=info
  cursor=Cursor()
  sig=None
  due=0
