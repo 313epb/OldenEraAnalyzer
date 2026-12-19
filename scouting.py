@@ -139,6 +139,53 @@ from scout_map import Map,caption,bounds,FRAMES,category,AMPLIFIERS
 from terrain import structures,city_gate,city_slots
 from datetime import datetime
 
+def completed_fights(records,start,end,history,active,seen,objects,mirrored):
+    # Match a vanished adjacent guard to a finished fight. Older recordings
+    # without guard events can still show the victorious hero's position.
+    removed={}
+    until=records[end-1]['time']
+    for g in history or ():
+        t=g.get('end')
+        if t is not None and records[start]['time']<=t<=until and g['node'] not in active:
+            removed[g['node']]=t
+    result=set()
+    cleared=set()
+    battle=None
+    for i in range(start,end):
+        row=records[i]
+        if row.get('battle'):
+            if battle is None:battle=row
+            continue
+        if battle is None:continue
+        first,battle=battle,None
+        key=first.get('active')
+        hero=first['heroes'].get(key)
+        after=row['heroes'].get(key)
+        if not hero or not after or hero['sid']!=after['sid']:continue
+        node=hero['node']
+        w=first['w']
+        if node not in seen:continue
+        candidates=[n for n in removed if n in seen and first['time']<=removed[n]<=row['time']
+                    and abs(n%w-node%w)<=1 and abs(n//w-node//w)<=1]
+        if len(candidates)==1:result.add(candidates[0])
+        elif after.get('xp',0)>hero.get('xp',0) and node not in active:
+            result.add(node)
+            if candidates:continue
+            from terrain import site_shape,footprint
+            from banks import mark,SIZED
+            sites=[]
+            for n,sid,_,removed_at in objects:
+                if category(sid) not in ('Банк','Трофеи'):continue
+                if removed_at is not None and removed_at<first['time']:continue
+                shape=site_shape(sid,n in mirrored)
+                if shape and node in footprint(n,w,first['h'],shape[1]):sites.append((n,sid))
+            if len(sites)==1:
+                n,sid=sites[0]
+                if sid.removeprefix('custom_') not in SIZED or mark(n,sid) in row.get('banks',{}):
+                    cleared.add((n,sid))
+    return result,cleared
+
+
 def battle_links(records,day,entries):
     """Match battle starts to this recording, including multiple fights in one movement."""
     first=records[0]
@@ -803,17 +850,21 @@ class Scouting:
         if not i and not self.overview:self.new_cells=set()
         stamp=self.records[end-1]['time']
         since=self.records[left]['time']
-        self.visible=[o for o in self.objects if o[0] in self.seen and (o[3] is None or o[3]>=since)]
+        turn_start=self.records[start]['time']
+        self.visible=[o for o in self.objects if o[0] in self.seen and
+                      (o[3] is None or o[3]>=turn_start)]
         self.until=stamp
         from banks import visible_sizes
         self.bank_sizes=visible_sizes(self.records,end)
         self.guards={g['node']:g for g in self.guard_log or ()
                      if g['node'] in self.seen and g['start']<=stamp
                      and (g.get('end') is None or g['end']>stamp)}
+        self.completed,self.cleared=(set(),set()) if self.network else completed_fights(
+            self.records,start,end,self.guard_log,self.guards,self.seen,self.visible,self.mirrored)
         self.guard_button.config(text='⚔ '+str(len(self.guards)) if self.guard_log is not None else '⚔ —',
-                                 state='normal' if self.guard_log is not None else 'disabled')
+                                 state='normal' if self.guard_log is not None or self.completed else 'disabled')
         standing=[o for o in self.visible if o[3] is None or o[3]>stamp]
-        self.update_important(standing)
+        self.update_important([o for o in standing if (o[0],o[1]) not in self.cleared])
         buildings=structures(standing,self.records[0]['w'],self.records[0]['h'],self.mirrored) if standing else set()
         visited={h['node'] for row in self.records[:end] for h in row['heroes'].values()} if standing else set()
         self.city_slots={}

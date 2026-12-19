@@ -435,6 +435,15 @@ class Map(tk.Canvas):
         guards=view.guards if view.show_guards else {}
         blade=max(6,min(13,scale*.77))
         anchors+=tuple((*xy(n),blade*2) for n in guards)
+        finished={}
+        if view.show_guards:
+            for n in sorted(getattr(view,'completed',())):
+                x,y=xy(n)
+                # Keep the crossed swords visible under a stationary hero.
+                if any(abs(x-u)<(d/2+blade) and abs(y-v)<(d/2+blade) for u,v,d in anchors):
+                    y-=badge/2+blade+2
+                finished[n]=(x,y)
+        anchors+=tuple((x,y,blade*2) for x,y in finished.values())
         # Place large sites on their actual ground area, before loose pickups.
         fixed={}
         approaches={}
@@ -493,7 +502,7 @@ class Map(tk.Canvas):
                 x,y=xy(n)
             self.object_centers[n,sid]=(px,py,d/2)
             new=n in view.new_cells
-            gone=removed is not None and removed<=view.until
+            gone=(removed is not None and removed<=view.until) or (n,sid) in getattr(view,'cleared',())
             border=FRAMES[kind][0] if kind in FRAMES else '#54858a' if new else '#425769'
             if sid in AMPLIFIERS:border=AMPLIFIERS[sid][1]
             if gone:border='#384e60'
@@ -506,11 +515,15 @@ class Map(tk.Canvas):
             else:
                 r=d/2
                 item=scene.item('polygon',px,py-r,px+r,py,px,py+r,px-r,py,fill=SKY,outline=border)
+            if gone:
+                r=d*.39
+                strike=scene.item('line',px-r,py+r,px+r,py-r,fill='#edf3fa',width=max(2,d*.10),tags='collected')
+                self.mapping[strike]=(sid,caption(sid)+' · Собрано')
             if new and not gone and kind in FRAMES:
                 r=d*.36
                 scene.item('oval',px+r-2,py-r-2,px+r+2,py-r+2,outline=BASE,fill=MINT)
             prefix=kind+' · ' if kind in FRAMES and sid not in AMPLIFIERS else ''
-            self.mapping[item]=(sid,prefix+caption(sid)+(f' ×{count}' if count else '')+('  ·  исчезло' if gone else '  ·  открыто' if new else ''))
+            self.mapping[item]=(sid,prefix+caption(sid)+(f' ×{count}' if count else '')+('  ·  Собрано' if gone else '  ·  открыто' if new else ''))
             level=getattr(view,'bank_sizes',{}).get(bank_mark(n,sid))
             if level is not None:
                 status='Размер '+str(level) if level else 'Проверено · размер не определён'
@@ -524,6 +537,18 @@ class Map(tk.Canvas):
             r=max(2,scale*.37)
             item=scene.item('rectangle',x-r,y-r,x+r,y+r,outline=MINT,fill='#1d4746',tags='bank_entry')
             self.mapping[item]=(sites[0],'Подход · '+' / '.join(map(caption,sites)))
+        for node,(x,y) in finished.items():
+            r=blade
+            if (x,y)!=xy(node):scene.item('line',*xy(node),x,y,fill='#8495a4')
+            parts=[scene.item('oval',x-r,y-r,x+r,y+r,fill='#283748',outline='#899aaa',tags='completed')]
+            for sign in (-1,1):
+                parts.append(scene.item('line',x-sign*r*.6,y+r*.6,x+sign*r*.6,y-r*.6,
+                                        width=max(2,r*.24),fill='#aab4bf',tags='completed'))
+                parts.append(scene.item('line',x-sign*r*.64,y+r*.04,x-sign*r*.04,y+r*.64,
+                                        width=max(1,r*.17),fill='#aab4bf',tags='completed'))
+            for color,weight in ((BASE,5),(INK,2)):
+                parts.append(scene.item('line',x-r,y+r*.48,x+r,y-r*.48,fill=color,width=weight,tags='completed'))
+            for part in parts:self.mapping[part]=('', 'Бой пройден')
         for node,guard in guards.items():
             x,y=xy(node)
             zone=[]
