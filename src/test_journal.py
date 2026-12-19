@@ -5,6 +5,24 @@ from scout_journal import Journal,encode,decode,apply_guards
 
 
 class JournalTests(unittest.TestCase):
+    def test_completed_fights(self):
+        from scouting import completed_fights
+        from unittest.mock import patch
+        sid='jousting_range'
+        def row(t,xp,battle):
+            return dict(time=t,w=10,h=10,active='h',battle=battle,
+                        heroes={'h':dict(node=45,sid='hero',xp=xp)},banks={'43:'+sid:1})
+        rows=[row(1,0,False),row(2,0,True),row(3,10,False)]
+        def marks(end,history=(),active=()):
+            return completed_fights(rows,0,end,history,active,{43,44,45},[(43,sid,None,None)],set())
+        with patch('scouting.category',return_value='Банк'),patch('terrain.site_shape',return_value=((),((2,0),))):
+            self.assertEqual(marks(1),(set(),set()))
+            self.assertEqual(marks(2),(set(),set()))
+            self.assertEqual(marks(3),({45},{(43,sid)}))
+            self.assertEqual(marks(3,[dict(node=44,end=3)]),({44},set()))
+            rows[-1]['heroes']={}
+            self.assertEqual(marks(3),(set(),set()))
+
     def test_book_pages(self):
         from hero_doll import book_pages
         from unittest.mock import patch
