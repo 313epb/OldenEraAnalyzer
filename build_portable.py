@@ -6,24 +6,19 @@ ROOT = Path(__file__).resolve().parent
 PUBLISH = ROOT / 'publish'
 ARCHIVE = PUBLISH / 'OldenEra-Win64.zip'
 MODULES = """
-action_view adventure analyzer artifact_effects battle_stats campaigns cast_sync
+app_paths action_view adventure analyzer artifact_effects battle_stats campaigns cast_sync
 cursor damage direct factions forecast game_assets game_process guard_log
 landmarks moves oe_log positions relief replay scout_archive scout_icons
 scout_journal scout_map scouting shackles steps terrain transfer target_window
 """.split()
-LAUNCH = r"""@echo off
-cd /d "%~dp0" || exit /b 1
-set "TCL_LIBRARY=runtime/tcl/tcl8.6"
-set "TK_LIBRARY=runtime/tcl/tk8.6"
-"runtime\python.exe" -B analyzer.py
-if errorlevel 1 pause
-"""
+EXE = PUBLISH/'Analyzer.exe'
 IGNORE = shutil.ignore_patterns('site-packages','__pycache__','test','tests',
                                 'ensurepip','idlelib','*.pyc')
 
 def inputs():
     yield Path(__file__).resolve()
-    yield ROOT/'README.md'
+    for name in ('README.md','Analyzer.ico','Launcher.cs','docs/battle.png','docs/adventure.png'):
+        yield ROOT/name
     yield ROOT/'requirements.txt'
     for module in MODULES:
         yield ROOT / (module+'.py')
@@ -49,13 +44,12 @@ def stage(out,version):
         shutil.copytree(python/name,runtime/name,ignore=IGNORE)
     (runtime/'python312._pth').write_text('Lib\nDLLs\n..\n',encoding='ascii')
     for src in inputs():
-        if src==Path(__file__).resolve():continue
+        if src==Path(__file__).resolve() or src.name=='Launcher.cs':continue
         rel=src.relative_to(ROOT)
         if rel.parts[0]=='icons' and src.suffix.lower()!='.png':continue
         if rel.suffix=='.py':compile(src.read_bytes(),str(rel),'exec')
         (out/rel).parent.mkdir(parents=True,exist_ok=True)
         shutil.copy2(src,out/rel)
-    (out/'Analyzer.cmd').write_text(LAUNCH,encoding='ascii')
     (out/'version.txt').write_text(version+'\n',encoding='ascii')
 
 def publish():
@@ -65,32 +59,45 @@ def publish():
     with (ROOT/'work'/'publish.lock').open('a+b') as lock:
         msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
         version=fingerprint()
-        if ARCHIVE.exists() and '--force' not in sys.argv:
+        if ARCHIVE.exists() and EXE.exists() and '--force' not in sys.argv:
             try:
                 with zipfile.ZipFile(ARCHIVE) as z:
-                    if z.read('OldenEra/version.txt').decode().strip()==version and z.testzip() is None:
+                    if (z.namelist()==['Analyzer.exe'] and z.comment==version.encode()
+                            and z.read('Analyzer.exe')==EXE.read_bytes()):
                         print('Up to date:',ARCHIVE)
                         return
             except (zipfile.BadZipFile,KeyError,ValueError):pass
         print('Building',version[:12],flush=True)
         with tempfile.TemporaryDirectory(dir=ROOT/'work',prefix='release-') as tmp:
-            out=Path(tmp)/'OldenEra'
+            tmp=Path(tmp)
+            out=tmp/'OldenEra'
             stage(out,version)
-            candidate=Path(tmp)/ARCHIVE.name
-            with zipfile.ZipFile(candidate,'w',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
+            with zipfile.ZipFile(tmp/'payload.zip','w',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
                 for p in sorted(out.rglob('*')):
-                    if p.is_file():z.write(p,p.relative_to(tmp))
+                    if p.is_file():
+                        rel=p.relative_to(out)
+                        if rel.parts[0] in ('outputs','Battles','work'):raise ValueError(rel)
+                        z.write(p,rel)
+            compiler=Path(os.environ['WINDIR'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+            exe=tmp/EXE.name
+            subprocess.run([compiler,'/nologo','/target:winexe','/platform:x64','/optimize+',
+                '/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll',
+                '/resource:payload.zip,payload','/resource:OldenEra/version.txt,version',
+                '/win32icon:OldenEra/Analyzer.ico','/out:Analyzer.exe',ROOT/'Launcher.cs'],
+                cwd=tmp,check=True)
+            for _ in range(2):
+                result=subprocess.run([exe,'--smoke-test'],cwd=tmp,timeout=100)
+                if result.returncode:
+                    error=tmp/'smoke-error.txt'
+                    raise RuntimeError(error.read_text(encoding='utf-8-sig') if error.exists() else result.returncode)
+            candidate=tmp/ARCHIVE.name
+            with zipfile.ZipFile(candidate,'w') as z:
+                z.write(exe,exe.name)
+                z.comment=version.encode()
             with zipfile.ZipFile(candidate) as z:
-                bad=z.testzip()
-                if bad:raise ValueError(bad)
-                if any('/Battles/' in n or '/outputs/' in n for n in z.namelist()):
-                    raise ValueError('Private data in package')
-            env=dict(os.environ,TCL_LIBRARY='runtime/tcl/tcl8.6',TK_LIBRARY='runtime/tcl/tk8.6')
-            subprocess.run([out/'runtime/python.exe','-B','-c',
-                'import analyzer as a, scouting, target_window; w=a.tk.Tk(); w.withdraw(); '
-                'app=a.App(w); w.update_idletasks(); assert not app.auto and app.target is None; app.close()'],
-                cwd=out,env=env,check=True,timeout=60)
+                if z.testzip():raise RuntimeError('ZIP failed validation')
             if fingerprint()!=version:raise RuntimeError('Sources changed during build')
+            exe.replace(EXE)
             candidate.replace(ARCHIVE)
             print('Published:',ARCHIVE)
 

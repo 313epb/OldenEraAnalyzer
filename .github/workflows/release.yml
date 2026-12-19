@@ -28,7 +28,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $tag = "v1.12.$env:GITHUB_RUN_NUMBER-$env:GITHUB_RUN_ATTEMPT"
+          $tag = "v1.13.$env:GITHUB_RUN_NUMBER-$env:GITHUB_RUN_ATTEMPT"
           $zip = 'publish/OldenEra-Win64.zip'
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
-          gh release create $tag $zip --target $env:GITHUB_SHA --title "OldenEraAnalyzer $tag" --notes "Windows x64 · Распакуйте ZIP и запустите Analyzer.cmd. README.md внутри. SHA-256 $hash"
+          $exe = 'publish/Analyzer.exe'
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          gh release create $tag $exe $zip --target $env:GITHUB_SHA --title "OldenEraAnalyzer $tag" --notes "Windows x64 · Скачайте Analyzer.exe и откройте двойным щелчком. ZIP содержит тот же файл. SHA-256 Analyzer.exe: $hash"

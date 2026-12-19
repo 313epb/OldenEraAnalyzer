@@ -68,7 +68,7 @@ def environment(identity):
 
 def connect():
     if not os.getenv('OE_PID'):
-        raise RuntimeError('Выберите процесс в Analyzer.cmd')
+        raise RuntimeError('Выберите процесс в анализаторе')
     identity=int(os.environ['OE_PID']),int(os.environ['OE_START']),os.environ['OE_GAME']
     verify(identity)
     from campaigns import Monitor

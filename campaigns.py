@@ -1,10 +1,11 @@
+from app_paths import DATA, APP
 """Read only local session lifecycle lines. No save mutation."""
 import json,re,datetime as dt
 import os
 from pathlib import Path
 from functools import lru_cache
 LOGS=Path.home()/'AppData/LocalLow/Unfrozen/HeroesOldenEra/Logs/General'
-INDEX=Path(__file__).parent/'outputs'/'session-index'
+INDEX=DATA/'outputs'/'session-index'
 PREFIXES=(b'play: ',b'title: ',b'mySides:',b'sides:')
 class Session:
     def __init__(self,file):

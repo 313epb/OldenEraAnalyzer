@@ -1,3 +1,4 @@
+from app_paths import DATA, APP
 """View recorded local adventure samples, with per-hero turn summaries."""
 import json, tkinter as tk
 from collections import Counter, defaultdict
@@ -8,7 +9,7 @@ from replay import labels
 from artifact_effects import artifact_effect
 from scout_journal import decode,apply_guards
 
-ROOT=Path(__file__).parent/'outputs'/'scouting'
+ROOT=DATA/'outputs'/'scouting'
 RES=dict(gold='Золото',wood='Дерево',ore='Руда',mercury='Ртуть',
          crystals='Кристаллы',gemstones='Самоцветы',dust='Пыль')
 BG,PANEL,INK,GOLD,TEAL,DIM='#0c131d','#141f2d','#edf3fa','#f6c56a','#69d9d4','#a0b2c7'

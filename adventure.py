@@ -1,3 +1,4 @@
+from app_paths import DATA, APP
 """Read the local player's adventure state. Run in a separate capture process."""
 import json, struct, time, threading
 from landmarks import track
@@ -6,7 +7,7 @@ from pathlib import Path
 from oe_log import read,q,name,meta,regions,pid
 from campaigns import Monitor
 
-ROOT=Path(__file__).parent/'outputs'/'scouting'
+ROOT=DATA/'outputs'/'scouting'
 
 def integer(p):
     return struct.unpack('<i',read(p,4))[0]

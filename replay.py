@@ -1,3 +1,4 @@
+from app_paths import DATA, APP
 """Archive adapter. Original battle data stays immutable."""
 from pathlib import Path
 import json
@@ -6,7 +7,7 @@ from damage import count, predict
 from moves import options
 from shackles import update
 
-ROOT = Path(__file__).resolve().parent / 'Battles'
+ROOT = DATA / 'Battles'
 URGO = 'Direct-20261216-164215'
 NOTES = {
     'Direct-20261216-155313': 'Только позиции • время приблизительное, числа на старте',

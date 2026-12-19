@@ -1,7 +1,8 @@
+from app_paths import DATA, APP
 import time, json, datetime, re
 from oe_log import pid,read,name,q,meta,battle_refs
 from pathlib import Path
-root=Path(__file__).parent/'Battles'
+root=DATA/'Battles'
 root.mkdir(exist_ok=True)
 def u(p):return q(p)&0xffffffff
 def label(t):return name(q(t))

@@ -1,3 +1,4 @@
+from app_paths import DATA, APP
 import game_process
 """Native viewer for local combat recordings. Monitor local manual battles while open."""
 import tkinter as tk
@@ -55,7 +56,7 @@ class App:
         initial_archive=archive()
         backfill(initial_archive)
         self.battle_rows={}
-        w.title('Olden Era   /   Анализ партии   ·   v1.12')
+        w.title('Olden Era   /   Анализ партии   ·   v1.13')
         w.configure(bg=BG)
         w.geometry(f'{min(1640,w.winfo_screenwidth()-60)}x{min(980,w.winfo_screenheight()-90)}')
         w.minsize(1130,690)
@@ -84,6 +85,8 @@ class App:
         games.add_command(label='Экспорт выбранной партии…',command=self.save_game)
         games.add_command(label='Импорт партии…',command=self.read_game)
         bar.add_cascade(label='Партия',menu=games)
+        bar.add_command(label='Папка записей',command=lambda:os.startfile(DATA))
+        bar.add_command(label='Инструкция',command=lambda:subprocess.Popen(['notepad.exe',str(APP/'README.md')]))
         self.w.config(menu=bar)
         self.scouting.remove_button.config(command=self.remove_selected)
         self.scouting.trash_button.config(command=self.trash_menu)
@@ -905,7 +908,7 @@ class App:
         self.stop()
         self.status.config(text='Подключение к бою…')
         env=dict(game_process.environment(self.target),OE_CAPTURE_KEY=info['key'],PYTHONIOENCODING='utf8')
-        self.proc=subprocess.Popen([sys.executable,'-u',str(ROOT.parent/'direct.py')],cwd=ROOT.parent,env=env,
+        self.proc=subprocess.Popen([sys.executable,'-u',str(APP/'direct.py')],cwd=APP,env=env,
                stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     def halt(self):
         if self.proc and self.proc.poll() is None:
@@ -1014,15 +1017,24 @@ class App:
 
 if __name__=='__main__':
     root=tk.Tk()
+    root.iconbitmap(default=str(APP/'Analyzer.ico'))
+    if '--smoke-test' in sys.argv:
+        root.withdraw()
+        app=App(root)
+        root.update_idletasks()
+        assert not app.auto and app.target is None
+        app.close()
+        sys.exit(0)
     try:
         import game_assets
     except FileNotFoundError:
         root.withdraw()
         folder=filedialog.askdirectory(title='Укажите папку с HeroesOldenEra.exe',parent=root)
-        if not folder or not (Path(folder)/game_process.CORE).is_file():
+        if not folder:sys.exit(0)
+        if not (Path(folder)/game_process.CORE).is_file():
             messagebox.showerror('Olden Era','Не найден Core.zip. Запустите игру и откройте анализатор заново.')
-            sys.exit(1)
-        Path(__file__).with_name('game-folder.txt').write_text(folder,encoding='utf8')
+            sys.exit(0)
+        (DATA/'game-folder.txt').write_text(folder,encoding='utf8')
         root.deiconify()
     app=App(root)
     if '--resume' in sys.argv:
