@@ -1,4 +1,4 @@
-"""Reveal only the size of banks inspected by the local player."""
+"""Local inspection sizes and confirmed visits to empty banks."""
 import json
 from functools import lru_cache
 
@@ -31,6 +31,18 @@ def inspect_bank(ptr,side):
     sid=string(q(ptr+24))
     if sid.removeprefix('custom_') not in variants():return None
     return size(sid,integer(ptr+56))
+
+def visited_empty(ptr,side):
+    from adventure import items,integer
+    from oe_log import q,read
+    # ObjEventBank.visitorsList is distinct from DataObject.sideScoutings.
+    # Only check the garrison after a visit by the recorded side.
+    if side not in items(q(ptr+104),'i',32):return False
+    if read(ptr+88,1)!=b'\0':return False
+    party=q(ptr+64)
+    units=q(party+16) if party else 0
+    return bool(units and integer(units+24)==0)
+
 
 def mark(node,sid):
     return str(node)+':'+sid

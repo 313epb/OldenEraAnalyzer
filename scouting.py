@@ -730,6 +730,7 @@ class Scouting:
         if not same or mapstamp!=self.mapstamp:
             atlas=json.loads(path.with_suffix('.map.json').read_bytes()) if mapstamp else {}
             self.objects=atlas.get('objects',[])
+            self.visits=atlas.get('visits')
             self.mirrored=set(atlas.get('mirrored',[]))
             self.roads=set(atlas.get('roads',[]))
             self.terrain=set(atlas.get('blocked',[]))
@@ -861,10 +862,21 @@ class Scouting:
                      and (g.get('end') is None or g['end']>stamp)}
         self.completed,self.cleared=(set(),set()) if self.network else completed_fights(
             self.records,start,end,self.guard_log,self.guards,self.seen,self.visible,self.mirrored)
+        empty=set()
+        if self.visits is not None:
+            from banks import mark
+            self.cleared=set()
+            for n,sid,_,_ in self.visible:
+                if category(sid) not in ('Банк','Трофеи'):continue
+                visited=self.visits.get(mark(n,sid))
+                if visited is None or visited>stamp:continue
+                empty.add((n,sid))
+                if visited>=turn_start:self.cleared.add((n,sid))
+        self.empty_banks=empty
         self.guard_button.config(text='⚔ '+str(len(self.guards)) if self.guard_log is not None else '⚔ —',
                                  state='normal' if self.guard_log is not None or self.completed else 'disabled')
         standing=[o for o in self.visible if o[3] is None or o[3]>stamp]
-        self.update_important([o for o in standing if (o[0],o[1]) not in self.cleared])
+        self.update_important([o for o in standing if (o[0],o[1]) not in self.cleared and (o[0],o[1]) not in empty])
         buildings=structures(standing,self.records[0]['w'],self.records[0]['h'],self.mirrored) if standing else set()
         visited={h['node'] for row in self.records[:end] for h in row['heroes'].values()} if standing else set()
         self.city_slots={}

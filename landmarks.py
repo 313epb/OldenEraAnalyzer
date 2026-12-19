@@ -78,6 +78,8 @@ class Atlas:
         self.paths=set()
         self.pending={}
         self.bank_candidates={}
+        self.visit_candidates={}
+        self.visits={}
         self.bank_sizes={}
         self.scanned=set()
 
@@ -110,6 +112,7 @@ class Atlas:
                 self.pending[oid]=p
                 if name(q(p))=='ObjEventBank':
                     from banks import variants,mark
+                    self.visit_candidates[mark(n,sid)]=p
                     if sid.removeprefix('custom_') in variants():
                         self.bank_candidates[mark(n,sid)]=p
                 changed=True
@@ -119,6 +122,19 @@ class Atlas:
                 self.features[oid][3]=stamp
                 del self.pending[oid]
                 changed=True
+        return changed
+
+    def check_visits(self,side,stamp):
+        from banks import visited_empty
+        changed=False
+        for key,p in tuple(self.visit_candidates.items()):
+            if key not in self.visits:
+                try:
+                    if not visited_empty(p,side):continue
+                except (ValueError,IndexError,struct.error,OSError):continue
+                self.visits[key]=stamp
+                changed=True
+            del self.visit_candidates[key]
         return changed
 
     def inspect_banks(self,side):
@@ -137,7 +153,7 @@ class Atlas:
                                        blocked=sorted(self.blocked),mirrored=sorted(getattr(self,'mirrored',())),
                                        oriented=True,rocks=sorted(getattr(self,'rocks',())),
                                        heights=getattr(self,'heights',{}),ramps=sorted(getattr(self,'ramps',())),
-                                       guards=guards,
+                                       guards=guards,visits=getattr(self,'visits',{}),
                                        partial=partial),separators=(',',':')),encoding='utf8')
         tmp.replace(target)
 
@@ -153,7 +169,9 @@ def track(d,path,state,latest,stop,journal):
         previous_map=path.with_suffix('.map.json')
         saved_objects=[]
         if previous_map.exists():
-            saved_objects=json.loads(previous_map.read_bytes()).get('objects',[])
+            previous=json.loads(previous_map.read_bytes())
+            saved_objects=previous.get('objects',[])
+            atlas.visits=previous.get('visits',{})
         guards=GuardLog()
         prev=None
         while not stop.is_set():
@@ -163,7 +181,8 @@ def track(d,path,state,latest,stop,journal):
                 if guards.update(d,seen,stamp):
                     require_play(d)
                     journal.update_guards(guards.active,stamp)
-                if atlas.update(seen,stamp) or prev is None:
+                changed=atlas.update(seen,stamp)
+                if atlas.check_visits(side,stamp if prev is not None else 0) or changed or prev is None:
                     require_play(d)
                     if saved_objects:
                         present={(obj[0],obj[1]) for obj in atlas.features.values()}
