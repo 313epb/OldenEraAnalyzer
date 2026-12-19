@@ -336,8 +336,14 @@ class Scouting:
         right=tk.Frame(parent,bg=PANEL,width=305)
         right.pack(side='right',fill='y',padx=(0,12),pady=(0,12))
         right.pack_propagate(False)
-        self.hero=label(right,'Герои',GOLD,14,True,anchor='w',compound='left')
-        self.hero.pack(fill='x',padx=12,pady=(10,3))
+        heading=tk.Frame(right,bg=PANEL)
+        heading.pack(fill='x',padx=12,pady=(10,3))
+        self.doll_button=button(heading,'Кукла',lambda:self.open_doll(self.key),GOLD)
+        self.doll_button.config(state='disabled')
+        self.doll_button.pack(side='right')
+        self.hero=label(heading,'Герои',GOLD,14,True,anchor='w',compound='left')
+        self.hero.pack(side='left',fill='x',expand=True)
+        self.hero.bind('<Button-1>',lambda e:self.open_doll(self.key))
         self.metrics=label(right,'',TEAL,10,True)
         self.metrics.pack(anchor='w',padx=12,pady=(0,10))
         self.links=tk.Frame(right,bg=PANEL)
@@ -391,13 +397,41 @@ class Scouting:
             label(legend,' '+txt,color,9,image=icon or '',compound='left').pack(side='left',padx=4)
         from hero_doll import Doll
         self.doll=Doll(parent,self.icons)
+        self.pinned_doll=Doll(parent,self.icons,pinned=True)
+        self.body.bind('<Unmap>',lambda e:self.pinned_doll.hide(),add='+')
         self.doll.bind(self.hero,lambda e:self.hero_data(self.key))
         self.doll.bind(self.list,lambda e:self.hero_data(self.list.identify_row(e.y)))
         self.canvas=Map(middle)
+        self.hero_press=None
+        self.canvas.bind('<ButtonPress-1>',self.press_hero,add='+')
+        self.canvas.bind('<B1-Motion>',self.drag_hero,add='+')
+        self.canvas.bind('<ButtonRelease-1>',self.release_hero,add='+')
         self.doll.bind(self.canvas,lambda e:self.hero_data(self.canvas.hero_at(e)))
         self.canvas.pack(fill='both',expand=True,padx=8)
         self.canvas.bind('<Configure>',lambda e:self.draw())
         self.canvas.bind('<MouseWheel>',self.zoom_wheel)
+
+    def press_hero(self,event):
+        self.doll.hide()
+        self.hero_press=(event.x,event.y,self.canvas.hero_at(event))
+
+    def drag_hero(self,event):
+        if self.hero_press:
+            x,y,_=self.hero_press
+            if max(abs(x-event.x),abs(y-event.y))>4:self.hero_press=None
+
+    def release_hero(self,event):
+        self.drag_hero(event)
+        press,self.hero_press=self.hero_press,None
+        if press and press[2] and self.canvas.hero_at(event)==press[2]:
+            self.open_doll(press[2])
+
+    def open_doll(self,key):
+        data=self.hero_data(key)
+        if not data:return
+        self.stop()
+        self.doll.hide()
+        self.pinned_doll.open_snapshot(data,self.records[0].get('multiplayer',False))
 
     def hero_data(self,key):
         if getattr(self,'network',False):return
@@ -425,6 +459,7 @@ class Scouting:
             self.canvas.delete('all')
             self.progress.config(text='Нет записей')
             self.info.config(text='Откройте локальную партию для записи')
+            self.doll_button.config(state='disabled')
             self.hero.config(text='Герои',image='')
             self.metrics.config(text='')
             self.detail.config(state='normal')
@@ -754,6 +789,9 @@ class Scouting:
             return 'break'
 
     def show_detail(self):
+        enabled=bool(self.hero_data(self.key))
+        self.doll_button.config(state='normal' if enabled else 'disabled')
+        self.hero.config(cursor='hand2' if enabled else '')
         t=self.detail
         if self.find_links:t.tag_delete(*self.find_links)
         self.find_links.clear()
