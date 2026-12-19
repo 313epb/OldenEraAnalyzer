@@ -55,6 +55,8 @@ class Tracker:
   self.b=0
   self.prev=None
   self.graph=None
+  self.session_info=None
+  self.gear=None
   self.effects=[]
   self.shackled=set()
  def tick(self,view,seq=0):
@@ -67,6 +69,12 @@ class Tracker:
      field={key:[cell(x) for x in tiles if read(x+offset,1)==bytes([1])] for key,offset in [('blockedByMap',56),('blockedFromAll',57)]}
      (self.path.parent/'field.json').write_text(json.dumps(field))
    frame=snapshot(self.b)
+   hero=(frame['heroes'] or [None])[0]
+   if hero and self.session_info:
+    if self.gear is None:
+     from equipment import battle_equipment
+     self.gear=battle_equipment(self.session_info,hero['hero'])
+    hero['equipment']=self.gear
    from shackles import update
    update(frame,self.effects,self.shackled)
    self.effects.clear()

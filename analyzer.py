@@ -156,6 +156,7 @@ class App:
         self.tabs.bind('<<NotebookTabChanged>>',self.tab_hint)
         left=line(w);left.pack(fill='both',expand=True,padx=14)
         self.title=label(left,'',INK,15,True);self.title.pack(fill='x',padx=16,pady=(10,0))
+        self.scouting.doll.bind(self.title,lambda e:self.battle_hero())
         self.sub=label(left,'',DIM,10);self.sub.pack(fill='x',padx=16,pady=4)
         self.board=tk.Canvas(left,bg='#101b28',highlightthickness=0)
         self.board.pack(fill='both',expand=True,padx=8)
@@ -628,7 +629,25 @@ class App:
         n=self.logmap[self.log.nearest(e.y)]
         self.go(self.r.at_event(n))
         if self.f['after_event']<n:self.event.config(text='Для события нет снимка поля. Показан последний доступный.')
+    def battle_hero(self):
+        if not self.r or not self.selection_key:return
+        hero=(self.f.get('heroes') or [None])[0]
+        if not hero:return
+        game,_,day=self.selection_key
+        try:stamp=datetime.fromisoformat(self.f['time']).timestamp()
+        except (KeyError,ValueError,TypeError):stamp=None
+        if hero.get('equipment') is None and stamp and self.selection_key[1]==self.scouting.path:
+            for row in reversed(self.scouting.records):
+                if row['time']>stamp or row['day']!=day:continue
+                if stamp-row['time']>10:break
+                previous=next((h for h in row['heroes'].values() if h['sid']==hero['hero']),None)
+                if previous and previous.get('equipment') is not None:
+                    hero=dict(hero,equipment=previous['equipment'])
+                break
+        return hero,game[1],day,stamp,None
+
     def show(self):
+        if self.sections.index('current')==1:self.scouting.doll.hide()
         r=self.r;f=self.f=r.frame(self.idx)
         self.tab_hint()
         self.units={u['uid']:u for u in f['units']}
@@ -645,7 +664,8 @@ class App:
             mana=hero.get('mana',hero.get('mana_candidates',['?'])[0])
             extra=f"   ·   Ур. {hero['level']}    Мана {mana}/{hero['max_mana']}"
             if energy:extra+=f"    Энергия {energy['value']}/{energy['cap']}"
-        self.title.config(text=r.title()+extra,wraplength=max(450,self.board.winfo_width()-32))
+        icon=self.scouting.icons.get(hero['hero'],38,'portrait',GOLD) if hero else None
+        self.title.config(image=icon or '',compound='left',text=('  ' if icon else '')+r.title()+extra,wraplength=max(450,self.board.winfo_width()-32))
         stamp=r.log[action['start']-1][2:10] if action and action['start'] else f['time'][11:19]
         self.sub.config(text=f"{stamp}   •   {r.note}",wraplength=max(420,self.board.winfo_width()-35))
         self.draw_queue()

@@ -98,9 +98,15 @@ class Map(tk.Canvas):
         self.delete('tip')
         self.delete('control_zone')
 
+    def hero_at(self,e):
+        x,y=self.canvasx(e.x),self.canvasy(e.y)
+        heroes=getattr(self,'hero_items',{})
+        return next((heroes[i] for i in reversed(self.find_overlapping(x-1,y-1,x+1,y+1)) if i in heroes),None)
+
     def hover(self,e):
         self.clear_hover()
         x,y=self.canvasx(e.x),self.canvasy(e.y)
+        if self.hero_at(e):return
         ids=[i for i in reversed(self.find_overlapping(x-1,y-1,x+1,y+1)) if i in self.mapping]
         hits=[self.mapping[i] for i in ids]
         if ids and ids[0] in self.guard_zones:
@@ -164,6 +170,7 @@ class Map(tk.Canvas):
 
     def paint(self,view):
         self.delete('all')
+        self.hero_items={}
         self.mapping={}
         self.guard_zones={}
         self.icons=view.icons
@@ -352,6 +359,7 @@ class Map(tk.Canvas):
                 name+=' · '+title+' (оценка)'
                 self.addtag_withtag('city_slot',item)
             self.mapping[item]=(sid,name)
+            self.hero_items[item]=k
             if portrait:x,y=x+size*.36,y+size*.36
             self.create_oval(x-7,y-7,x+7,y+7,fill=color,outline=BASE)
             self.create_text(x,y,text=str(view.keys.index(k)+1),fill=BASE,font=('Segoe UI',8,'bold'))

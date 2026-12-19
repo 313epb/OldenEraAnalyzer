@@ -56,3 +56,5 @@
 !/publish_github.py
 !/updater.py
 !/test_updater.py
+!/equipment.py
+!/hero_doll.py
