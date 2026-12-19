@@ -27,6 +27,8 @@ def describe(line):
         return ('spell' if 'заклинание' in cast[1] else 'skill',who,cast[2],art_index().get(cast[2],'skill_summoner'))
     if 'потерял' in s and 'маны' in s:return ('mana','','Расход маны','skill_summoner')
     if not actor:return None
+    if 'призван' in s and 'Огненная личинка' in who:
+        return 'hatch','Огненная личинка','Вылупление','lava_larva'
     target=re.search(r'атаковал отряд «(.+?)»',s)
     if target:
         counter='контратаковал' in s
@@ -65,7 +67,7 @@ def timeline(r):
         if dmg:notes.append(f'Урон {dmg}')
         if losses:notes.append(f'Погибло {losses}')
         notes.extend(effects)
-        if 'призван' in text:notes.append('Призыв')
+        if 'призван' in text and b['kind']!='hatch':notes.append('Призыв')
         if 'воскресло' in text:notes.append('Воскрешение')
         if end>marks[-1]:notes.append('Нет снимка после действия')
         i=max(0,bisect_right(marks,end)-1)

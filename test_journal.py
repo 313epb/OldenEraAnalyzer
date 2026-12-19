@@ -132,6 +132,29 @@ class LoggerTests(unittest.TestCase):
         self.assertEqual(rows[1]['heroes']['h']['preset'],0)
         self.assertEqual(rows[2]['heroes']['h']['preset'],2)
 
+    def test_skill_pick_without_movement(self):
+        from equipment import saved_skills
+        from scouting import movements,settled
+        skill=dict(sid='skill_protection',level=2,subSkills=[
+            dict(status=n,sid='bonus'+str(n)) for n in range(3)])
+        skills=saved_skills(dict(skills=dict(list=[skill])))
+        self.assertEqual(skills,[['skill_protection',2,['bonus2']]])
+        h=dict(node=3,army={},skills=[])
+        a=dict(day=1,time=1,active='h',res={},w=4,h=4,new=[],battle=False,heroes={'h':h})
+        b=dict(a,time=1.01,heroes={'h':dict(h,skills=skills)})
+        rows=list(settled([a,decode(encode(b,a),a)]))
+        self.assertEqual(rows,[a,b])
+        self.assertEqual(movements(rows,1)[0]['end'],2)
+
+    def test_swarm_hatch(self):
+        from steps import timeline
+        from types import SimpleNamespace
+        log=['[ 23:56:25 ] Игрок:  Отряд «Огненная личинка (1)» призван',
+             '[ 23:56:25 ] Игрок:  Отряд «Огненная личинка (4)» получил эффект «Временный отряд»']
+        frames=[dict(after_event=0,eggs=[dict(cell=[3,6])]),dict(after_event=2,eggs=[])]
+        steps=timeline(SimpleNamespace(frames=frames,log=log))
+        self.assertEqual([(s['kind'],s['frame']) for s in steps],[('start',0),('hatch',1)])
+
     def test_blocked_modes(self):
         from fairplay import allowed,require_play
         import struct,sys

@@ -642,7 +642,7 @@ class App:
                 if stamp-row['time']>10:break
                 previous=next((h for h in row['heroes'].values() if h['sid']==hero['hero']),None)
                 if previous and previous.get('equipment') is not None:
-                    hero=dict(hero,equipment=previous['equipment'],preset=previous.get('preset'))
+                    hero=dict(hero,equipment=previous['equipment'],preset=previous.get('preset'),skills=hero.get('skills') or previous.get('skills'))
                 break
         return hero,game[1],day,stamp,None
 
@@ -799,6 +799,15 @@ class App:
                 if cell in self.tiles:
                     b.itemconfigure(self.tiles[cell],fill='#214652' if cell in reach else '#192a3a')
         self.reach=reach
+        for egg in f.get('eggs',[]):
+            x,y=center(egg['cell'])
+            edge=BLUE if egg['side']==0 else RED
+            hexagon(x,y,R-1,'#402840',edge,2)
+            for dx,dy in ((-.29,-.03),(.29,-.03),(0,-.25)):
+                cx,cy=x+R*dx,y+R*dy
+                b.create_oval(cx-R*.21,cy-R*.32,cx+R*.21,cy+R*.32,fill='#c45938',outline='#ffcf73',tags='swarm')
+                b.create_oval(cx-R*.09,cy-R*.2,cx+R*.03,cy+R*.03,fill='#ffe7a0',outline='')
+            b.create_text(x,y+R*.49,text='Кладка',fill=GOLD,font=('Segoe UI',max(6,int(R*.25)),'bold'))
         if isinstance(self.r,Actions) and self.idx and not self.highlight:
             old={u['uid']:u for u in self.r.frames[self.idx-1]['units']}
             for u in f['units']:

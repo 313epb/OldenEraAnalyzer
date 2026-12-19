@@ -34,6 +34,9 @@ def settled(records):
                                                       for k,h in row['heroes'].items())):
                 break
             armies=nxt['heroes']
+        if armies:
+            armies={k:dict(h,army=armies[k]['army']) if armies[k].get('army')!=h.get('army') and 'army' in armies[k]
+                    else h for k,h in row['heroes'].items()}
         yield dict(row,heroes=armies) if armies else row
 
 def turn(records,day):
@@ -149,7 +152,7 @@ def movements(records,day):
             heroes=r['heroes']
             old=prev['heroes']
             switched=next((k for k,h in heroes.items() if k in old and (
-                h.get('preset')!=old[k].get('preset') or h.get('equipment')!=old[k].get('equipment'))),None)
+                h.get('skills')!=old[k].get('skills') or h.get('preset')!=old[k].get('preset') or h.get('equipment')!=old[k].get('equipment'))),None)
             actor=switched or r.get('active')
             if actor not in heroes:actor=next(iter(heroes),None)
             event=actor is not None and (r.get('banks')!=prev.get('banks') or switched is not None)
