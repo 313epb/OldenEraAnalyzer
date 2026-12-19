@@ -19,6 +19,36 @@ class CaptureTest(unittest.TestCase):
         self.assertIsNone(session.side)
         self.assertEqual(session.player,{})
 
+    def test_two_network_clients_only_save_their_own_points(self):
+        import json
+        from campaigns import Session
+        from scouting import network_turn
+        with TemporaryDirectory() as tmp,patch('campaigns.template_size',return_value=(176,176)):
+            root=Path(tmp)
+            log=root/'19.12.26-log.txt'
+            shared=['play: Net','settings: RandomSeed: 48','showLastDayMode: False',
+                    '[10:01:00.001][1] [LOG] [GameLoading] All players ready',
+                    '[10:01:00.002][1] [LOG] [SessionWorld] Start new day: 1']
+            for side,node in ((1,801),(0,701),(0,702),(1,802)):
+                shared.extend(['[10:01:01.123][1] [LOG] [SessionWorld] Complete interaction hero and object,',
+                    'object type: Item, sid: ignored',
+                    f'hero id: {50+side}, sid: hero_{side}, side id: {side}, node: {node}'])
+            paths=[]
+            for side in (0,1):
+                log.write_text(f'mySides: [{side}]\n'+'\n'.join(shared)+'\n','utf8')
+                session=Session(log)
+                session.refresh()
+                path=session.save_points(root)
+                paths.append(path)
+                rows=list(map(json.loads,path.read_bytes().splitlines()))
+                self.assertEqual(rows[0]['owner'],side)
+                self.assertEqual([r['point'] for r in rows],[[f'hero_{side}',n+100*side] for n in (701,702)])
+                stats,_,seen,*_=network_turn(rows,0,len(rows))
+                self.assertEqual(list(stats),[str(50+side)])
+                self.assertEqual(seen,{701+100*side,702+100*side})
+                self.assertNotIn(f'hero_{1-side}',path.read_text('utf8'))
+            self.assertNotEqual(*paths)
+
     def test_network_points_are_personal_and_idempotent(self):
         from campaigns import Session
         with TemporaryDirectory() as tmp:
