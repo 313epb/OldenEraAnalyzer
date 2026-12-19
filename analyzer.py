@@ -1063,7 +1063,11 @@ class App:
             try:net_path=session.save_points(self.scouting.library.root)
             except (OSError,ValueError):pass
         # The idle archive has no writer. Imports, deletes and restores explicitly refresh it.
-        if self.auto or self.scouting.active_path:self.scouting.refresh()
+        # Network points are the only writer during a network game.
+        net_stamp=(net_path,session.written) if net_path else None
+        if net_stamp!=getattr(self,'net_stamp',None) or (not net_stamp and (self.auto or self.scouting.active_path)):
+            self.scouting.refresh()
+        self.net_stamp=net_stamp
         previous=self.scouting.active_path
         self.scouting.active_path=None
         text='Ожидаю партию' if self.auto else 'Запись выключена'

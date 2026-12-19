@@ -21,6 +21,7 @@ class Session:
         self.points=[]
         self.net_mode=self.ready=self.normal=False
         self.pending_point=0
+        self.point_stamp=None
         self.point_file=None
         self.written=0
         self.local=False
@@ -119,23 +120,37 @@ class Session:
         if not size:return None
         w,h=size
         first=dt.datetime.fromtimestamp(self.points[0][0])
-        root.mkdir(exist_ok=True,parents=True)
+        if self.point_file is None:root.mkdir(exist_ok=True,parents=True)
         path=root/(first.strftime('%Y%m%d-%H%M%S-%f')+'%03d.jsonl'%self.side)
+        try:
+            stat=path.stat()
+            current=(stat.st_ino,stat.st_size,stat.st_mtime_ns)
+        except FileNotFoundError:current=None
+        start=self.written if current and path==self.point_file and current==self.point_stamp else 0
         rows=[]
-        for stamp,day,key,sid,node in self.points:
+        for stamp,day,key,sid,node in self.points[start:]:
             if node>=w*h:return None
             row=dict(day=day,time=stamp,active=key,point=[sid,node])
-            if not rows:
-                row.update(network=True,title=self.title+' · Сеть',seed=str(self.seed),w=w,h=h,**self.player)
+            if not start and not rows:
+                row.update(network=True,owner=self.side,title=self.title+' · Сеть',seed=str(self.seed),w=w,h=h,**self.player)
             rows.append(json.dumps(row,separators=(',',':'))+'\n')
         data=''.join(rows).encode()
         # A restarted Logger may replay the same log. Append only an exact continuation.
-        if path.exists():
+        if current and not start:
             previous=path.read_bytes()
-            if not data.startswith(previous):return None
-            with path.open('ab') as out:out.write(data[len(previous):])
-        else:
-            with path.open('xb') as out:out.write(data)
+            if not data.startswith(previous):
+                # Preserve a v1.15.19 archive that predates the explicit owner header.
+                legacy=json.loads(rows[0])
+                legacy.pop('owner')
+                data=(json.dumps(legacy,separators=(',',':'))+'\n'+''.join(rows[1:])).encode()
+            if not data.startswith(previous) or not previous.endswith(b'\n'):return None
+            data=data[len(previous):]
+        if data:
+            with path.open('ab' if current else 'xb') as out:
+                if current and out.tell()!=current[1]:return None
+                out.write(data)
+        stat=path.stat()
+        self.point_stamp=(stat.st_ino,stat.st_size,stat.st_mtime_ns)
         self.written=len(self.points)
         self.point_file=path
         return path

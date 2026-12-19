@@ -39,6 +39,20 @@ def settled(records):
                     else h for k,h in row['heroes'].items()}
         yield dict(row,heroes=armies) if armies else row
 
+def network_turn(records,start,end):
+    stats={}
+    seen=set()
+    for i in range(start,end):
+        row=records[i]
+        key=row['active']
+        sid,node=row['point']
+        seen.add(node)
+        if key not in stats:stats[key]=dict(route=[])
+        st=stats[key]
+        st['hero']=dict(sid=sid,node=node)
+        if not st['route'] or st['route'][-1]!=node:st['route'].append(node)
+    return stats,{},seen,set(),{},{}
+
 def turn(records,day):
     zone=set(records[0]['zone'])
     seen=set(records[0]['new'])
@@ -510,11 +524,7 @@ class Scouting:
                     if self.recorded_guards is None:self.recorded_guards=[]
                     apply_guards(self.recorded_guards,self.active_guards,data)
                 elif 'point' in data:
-                    prev=self.records[-1] if self.records else None
-                    sid,node=data['point']
-                    heroes=dict(prev['heroes']) if prev and prev['day']==data['day'] else {}
-                    heroes[data['active']]=dict(sid=sid,node=node,mp=0,xp=0,army={})
-                    data.update(heroes=heroes,battle=False,res={},new=[node])
+                    data['new']=[data['point'][1]]
                     self.records.append(data)
                 else:self.records.append(decode(data,self.records[-1] if self.records else None))
                 self.offset+=len(raw)
@@ -559,17 +569,20 @@ class Scouting:
                 self.tree.selection_set(leaf)
                 self.tree.focus(leaf)
                 self.tree.see(leaf)
-        self.runs=movements(self.records,self.day)
-        if self.network:
+        self.day_start=next(j for j,r in enumerate(self.records) if r['day']==self.day)
+        self.day_stop=next((j for j in range(self.day_start,len(self.records)) if self.records[j]['day']!=self.day),len(self.records))
+        if not self.network:
+            self.runs=movements(self.records,self.day)
+        else:
             self.runs=[]
             last={}
-            for i,r in enumerate(self.records):
-                if r['day']!=self.day:continue
+            for i in range(self.day_start,self.day_stop):
+                r=self.records[i]
                 k=r['active']
                 node=r['point'][1]
                 self.runs.append(dict(hero=k,start=i,end=i+1,path=[last[k],node] if k in last else [node]))
                 last[k]=node
-        for run in self.runs:
+        for run in self.runs if not self.network else ():
             if run.get('casts'):
                 run['detail'],run['target']=cast_details(self.records,run,self.guard_log or ())
         self.battles=[] if self.network else battle_links(self.records,self.day,getattr(self,'entries',[]))
@@ -628,13 +641,12 @@ class Scouting:
         self.stage=i
         self.scale.set(i)
         run=self.runs[i-1] if i and not self.overview else None
-        start=next(j for j,r in enumerate(self.records) if r['day']==self.day)
-        stop=next((j for j in range(start,len(self.records)) if self.records[j]['day']!=self.day),len(self.records))
+        start,stop=self.day_start,self.day_stop
         end=stop if self.overview else run['end'] if run else start+1
         left=run['start'] if run else start
         if end not in self.cache:
             if len(self.cache)>=16:self.cache.pop(next(iter(self.cache)))
-            self.cache[end]=turn(self.records[:end],self.day)
+            self.cache[end]=network_turn(self.records,start,end) if self.network else turn(self.records[:end],self.day)
         self.stats,self.log,self.seen,self.fresh,total,unknown=self.cache[end]
         self.keys=list(self.stats)
         self.segment=run['path'] if run else []
@@ -656,7 +668,7 @@ class Scouting:
                                  state='normal' if self.guard_log is not None else 'disabled')
         standing=[o for o in self.visible if o[3] is None or o[3]>stamp]
         buildings=structures(standing,self.records[0]['w'],self.records[0]['h'],self.mirrored) if standing else set()
-        visited={h['node'] for row in self.records[:end] for h in row['heroes'].values()}
+        visited={h['node'] for row in self.records[:end] for h in row['heroes'].values()} if standing else set()
         self.city_slots={}
         for node,sid,_,_ in standing:
             if not sid.endswith('_city'):continue
@@ -690,7 +702,9 @@ class Scouting:
         self.progress.config(text=f'{desc}   ·   {detail}')
         self.info.config(text=f"{self.records[0]['title']}   /   День {self.day}    ·    Разведано {len(self.seen)} из {len(self.zone)}  ({len(self.seen)/max(1,len(self.zone)):.1%})")
         if self.network:
-            self.info.config(text=f"{self.records[0]['title']} · День {self.day} · Только свои точки")
+            side=self.records[0].get('owner')
+            owner=f'Сторона {side+1}' if isinstance(side,int) else 'Только свои точки'
+            self.info.config(text=f"{self.records[0]['title']} · День {self.day} · {owner}")
         self.show_detail()
 
     def clear_links(self):
