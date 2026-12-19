@@ -8,7 +8,7 @@ FILES = {m+'.py' for m in MODULES} | {
     '.gitignore','.github/workflows/release.yml','README.md','Analyzer.ico','Launcher.cs',
     'docs/adventure.png','docs/battle.png','requirements.txt','Analyzer.cmd',
     'Publish.cmd','WatchPublish.cmd','StopPublish.cmd','build_portable.py',
-    'publish_github.py','watch_publish.py','test_capture.py','test_journal.py'
+    'publish_github.py','watch_publish.py','test_capture.py','test_journal.py','test_updater.py'
 }
 
 def git(*args):
@@ -35,7 +35,7 @@ def publish():
     names=changes()
     before=git('diff','--binary','HEAD')
     version=fingerprint()
-    subprocess.run([sys.executable,'-B','-m','unittest','test_capture','test_journal'],check=True)
+    subprocess.run([sys.executable,'-B','-m','unittest','test_capture','test_journal','test_updater'],check=True)
     subprocess.run([sys.executable,'-B','build_portable.py',*sys.argv[1:]],check=True)
     if not names:return
     gh=shutil.which('gh') or str(Path(os.environ['LOCALAPPDATA'])/'Programs/GitHub CLI/gh.exe')

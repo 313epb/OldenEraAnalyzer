@@ -56,7 +56,8 @@ class App:
         initial_archive=archive()
         backfill(initial_archive)
         self.battle_rows={}
-        w.title('Olden Era   /   Анализ партии   ·   v1.13')
+        from updater import TAG, Updates
+        w.title('Olden Era   /   Анализ партии   ·   '+TAG)
         w.configure(bg=BG)
         w.geometry(f'{min(1640,w.winfo_screenwidth()-60)}x{min(980,w.winfo_screenheight()-90)}')
         w.minsize(1130,690)
@@ -87,6 +88,8 @@ class App:
         bar.add_cascade(label='Партия',menu=games)
         bar.add_command(label='Папка записей',command=lambda:os.startfile(DATA))
         bar.add_command(label='Инструкция',command=lambda:subprocess.Popen(['notepad.exe',str(APP/'README.md')]))
+        if os.getenv('OE_LAUNCHER') and '--smoke-test' not in sys.argv:
+            self.updates=Updates(self,bar)
         self.w.config(menu=bar)
         self.scouting.remove_button.config(command=self.remove_selected)
         self.scouting.trash_button.config(command=self.trash_menu)

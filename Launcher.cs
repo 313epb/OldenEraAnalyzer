@@ -37,6 +37,7 @@ internal static class Launcher {
             start.EnvironmentVariables["TCL_LIBRARY"] = "runtime/tcl/tcl8.6";
             start.EnvironmentVariables["TK_LIBRARY"] = "runtime/tcl/tk8.6";
             start.EnvironmentVariables["OE_DATA_DIR"] = home;
+            if (!test) start.EnvironmentVariables["OE_LAUNCHER"] = assembly.Location;
             start.RedirectStandardError = true;
             using (var app = Process.Start(start)) {
                 string errors = app.StandardError.ReadToEnd();

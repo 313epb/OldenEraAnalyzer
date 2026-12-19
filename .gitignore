@@ -54,3 +54,5 @@
 !/docs/adventure.png
 !/docs/battle.png
 !/publish_github.py
+!/updater.py
+!/test_updater.py

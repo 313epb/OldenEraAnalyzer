@@ -6,11 +6,12 @@ ROOT = Path(__file__).resolve().parent
 PUBLISH = ROOT / 'publish'
 ARCHIVE = PUBLISH / 'OldenEra-Win64.zip'
 MODULES = """
-app_paths action_view adventure analyzer artifact_effects battle_stats campaigns cast_sync
+updater app_paths action_view adventure analyzer artifact_effects battle_stats campaigns cast_sync
 cursor damage direct factions forecast game_assets game_process guard_log
 landmarks moves oe_log positions relief replay scout_archive scout_icons
 scout_journal scout_map scouting shackles steps terrain transfer target_window
 """.split()
+TAG = os.getenv('OE_RELEASE_TAG','v1.14.0-0')
 EXE = PUBLISH/'Analyzer.exe'
 IGNORE = shutil.ignore_patterns('site-packages','__pycache__','test','tests',
                                 'ensurepip','idlelib','*.pyc')
@@ -28,7 +29,7 @@ def inputs():
                 yield p
 
 def fingerprint():
-    digest=hashlib.sha256(sys.version.encode())
+    digest=hashlib.sha256((sys.version+TAG).encode())
     for p in inputs():
         digest.update(p.relative_to(ROOT).as_posix().encode()+b'\0')
         digest.update(hashlib.sha256(p.read_bytes()).digest())
@@ -50,6 +51,7 @@ def stage(out,version):
         if rel.suffix=='.py':compile(src.read_bytes(),str(rel),'exec')
         (out/rel).parent.mkdir(parents=True,exist_ok=True)
         shutil.copy2(src,out/rel)
+    (out/'release.txt').write_text(TAG,encoding='ascii')
     (out/'version.txt').write_text(version+'\n',encoding='ascii')
 
 def publish():
