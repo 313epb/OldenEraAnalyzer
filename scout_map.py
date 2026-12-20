@@ -186,17 +186,19 @@ class Map(tk.Canvas):
         if effect:title+='\n'+effect
         self.pointer=self.icons.get(sid,48,'tooltip')
         if self.pointer:self.create_image(x+39,y+40,image=self.pointer,tags='tip')
-        self.create_text(x+(68 if self.pointer else 18),y+40,anchor='w',text=title,
-                         width=245,font=('Segoe UI',10,'bold'),fill=INK,tags='tip')
         prize=self.prizes.get(ids[0]) if ids else None
+        self.create_text(x+(68 if self.pointer else 18),y+40,anchor='w',text=title,
+                         width=0 if prize else 245,font=('Segoe UI',10,'bold'),fill=INK,tags='tip')
         if prize:
             unit,num,suffix=prize
             art=self.icons.get(unit,30)
-            _,_,_,bottom=self.bbox('tip')
-            start=x+(68 if self.pointer else 18)
-            if art:self.create_image(start+15,bottom+17,image=art,tags='tip')
-            self.create_text(start+(35 if art else 0),bottom+17,anchor='w',text=f'×{num}{suffix}' if num is not None else '',
-                             width=245,font=('Segoe UI',10,'bold'),fill=MINT,tags='tip')
+            start=self.bbox('tip')[2]+8
+            if art:
+                self.create_image(start,y+40,image=art,anchor='w',tags='tip')
+                start+=art.width()+4
+            if num is not None:
+                self.create_text(start,y+40,anchor='w',text=f'×{num}{suffix}',
+                                 font=('Segoe UI',10,'bold'),fill=MINT,tags='tip')
         l,u,r,b=self.bbox('tip')
         box=self.create_rectangle(l-8,u-5,r+8,b+5,fill='#08121c',outline='#537089',tags='tip')
         self.tag_lower(box)

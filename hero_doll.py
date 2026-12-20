@@ -290,7 +290,7 @@ class Doll:
         stacks=list(army.items()) if isinstance(army,dict) else []
         army_height=30+max(1,(len(stacks)+1)//2)*32
         lines=sum(max(1,len(b)) for _,_,b in rows)
-        height=max(330+max(1,count)*step,36+len(rows)*24+lines*16+army_height)
+        height=max(316+max(1,count)*step,36+len(rows)*24+lines*16+army_height)
         # Prefer an overlay within Logger so hover never depends on the window
         # manager raising a separate popup, including on secondary monitors.
         if not self.pinned:
@@ -359,7 +359,7 @@ class Doll:
         shown=0
         for index,x,y,caption in LAYOUT:
             item=gear[index] if gear else None
-            c.create_rectangle(x-17,y-17,x+17,y+17,fill='#1d3043',outline=GOLD if item else '#3a5064')
+            first=c.create_rectangle(x-17,y-17,x+17,y+17,fill='#1d3043',outline=GOLD if item else '#3a5064')
             if item:
                 code,level=item
                 icon=self.icons.get(code,31) or self.icons.get(code.removeprefix('magic_scroll_artifact_'),30)
@@ -368,13 +368,17 @@ class Doll:
                 if level>1:
                     c.create_oval(x+3,y+3,x+19,y+19,fill=BASE,outline=GOLD)
                     text(x+11,y+11,str(level),GOLD,11,bold=True)
-                row=333+step*shown
-                text(8,row,caption,DIM,11,'w',limit=78)
-                text(80,row,item_name(code),INK,12,'w',limit=259)
+                row=319+step*shown
+                text(10,row,item_name(code),INK,12,'w',limit=259)
                 shown+=1
             else:text(x,y,'·' if gear else '?','#66829a',13)
-            text(x,y+25,caption,GOLD if item else DIM,11)
-        if not shown:text(132,332,'Нет надетых артефактов' if gear else 'Нет данных для этого момента',DIM)
+            if self.pinned and item:
+                title=item_name(code)
+                for part in c.find_overlapping(x-16,y-16,x+16,y+16):
+                    if part>=first:
+                        c.tag_bind(part,'<Enter>',lambda e,s=title:full_name(e,s))
+                        c.tag_bind(part,'<Leave>',lambda e:c.delete('full_name'))
+        if not shown:text(132,318,'Нет надетых артефактов' if gear else 'Нет данных для этого момента',DIM)
         c.create_rectangle(264,0,width,height,fill='#142436',outline='#354e64')
         army_top=height-army_height if rows else 0
         if rows:
