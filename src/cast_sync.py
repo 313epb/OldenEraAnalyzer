@@ -12,6 +12,44 @@ def metrics(frame):
    raw=a.get('state_raw')
    if raw:data[f"uid{u['uid']}.cd{j}"]=max(0,raw[0])
  return data
+class CastLog:
+ # Keep only cooldown/mana changes and cast events, not whole frames.
+ def __init__(self,folder):
+  self.path=folder/'casts.json'
+  self.previous={}
+  self.marks=[]
+  self.events=[]
+  self.changes=[]
+  self.written=None
+
+ def frame(self,frame,seq,stamp):
+  current=metrics(frame)
+  self.marks.append(seq)
+  for key,val in current.items():
+   if key in self.previous and self.previous[key]!=val:
+    change=dict(frame=len(self.marks),after_event=seq,time=stamp,field=key,before=self.previous[key],after=val)
+    self.changes.append((datetime.fromisoformat(stamp),change))
+  self.previous=current
+
+ def event(self,e):
+  match=CAST.search(' '.join(e['text'].split()))
+  if match:self.events.append((e,match[2],datetime.fromisoformat(e['observed'])))
+
+ def rows(self):
+  from bisect import bisect_left
+  for e,name,stamp in self.events:
+   before=bisect_left(self.marks,e['seq'])
+   nearby=[row for t,row in self.changes if abs((t-stamp).total_seconds())<=1.5]
+   yield dict(seq=e['seq'],observed=e['observed'],name=name,text=e['text'],prior_frame=before or None,
+              next_frame=before+1 if before<len(self.marks) else None,nearby_changes=nearby)
+
+ def save(self):
+  data=list(self.rows())
+  if data!=self.written:
+   self.path.write_text(json.dumps(data,ensure_ascii=False,separators=(',',':')),encoding='utf8')
+   self.written=data
+
+
 def synchronize(events,frames):
  changes=[]
  prev={}

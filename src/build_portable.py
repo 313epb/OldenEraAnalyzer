@@ -74,7 +74,7 @@ def publish():
             tmp=Path(tmp)
             out=tmp/'OldenEra'
             stage(out,version)
-            with zipfile.ZipFile(tmp/'payload.zip','w',zipfile.ZIP_DEFLATED,compresslevel=3) as z:
+            with zipfile.ZipFile(tmp/'payload.zip','w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
                 for p in sorted(out.rglob('*')):
                     if p.is_file():
                         rel=p.relative_to(out)

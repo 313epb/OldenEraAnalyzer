@@ -93,16 +93,74 @@ def layout(anchors,targets,scale):
         result.append(point)
     return tuple(result)
 
+class MapSurface:
+    # Render dense terrain and sites into an opaque bitmap. Tk keeps the
+    # clickable geometry and draws interactive markers and portraits on top.
+    def __init__(self,raster,x,y):
+        from PIL import Image,ImageDraw
+        self.x,self.y=x-64,y-64
+        self.bitmap=Image.new('RGB',(raster.width+128,raster.height+128),BASE)
+        self.bitmap.paste(raster,(64,64))
+        self.pen=ImageDraw.Draw(self.bitmap)
+        self.draws=[]
+
+    def paint(self,kind,coords,opts):
+        tags=opts.get('tags')
+        if kind=='image':
+            tile=getattr(opts['image'],'tile_bitmap',None)
+            if tile is None:return
+            x,y=coords
+            l,t=round(x)-tile.width//2,round(y)-tile.height//2
+            self.draws.append((self.bitmap.paste,(tile,(l-self.x,t-self.y),tile)))
+            return 'rectangle',(l,t,l+tile.width,t+tile.height),dict(fill='',outline='',width=0)
+        if tags not in (None,'site_cell','rock','cliff','slope','city','bank_entry'):return
+        if kind not in ('polygon','rectangle','line','oval'):return
+        if kind=='oval' and len(coords)==4 and coords[2]-coords[0]>10:return
+        points=[(round(x-self.x),round(y-self.y)) for x,y in zip(coords[::2],coords[1::2])]
+        fill=opts.get('fill') or None
+        width=max(1,round(opts.get('width',1)))
+        if kind=='line':
+            if opts.get('dash'):
+                (x,y),(a,b)=points
+                length=max(1,round(((a-x)**2+(b-y)**2)**.5))
+                on,off=opts['dash']
+                for i in range(0,length,on+off):
+                    part=[(round(x+(a-x)*j/length),round(y+(b-y)*j/length)) for j in (i,min(i+on,length))]
+                    self.draws.append((self.pen.line,(part,fill,width)))
+            else:self.draws.append((self.pen.line,(points,fill,width)))
+            if tags:
+                (x,y),(a,b)=points
+                return 'rectangle',(min(x,a)+self.x-1,min(y,b)+self.y-1,max(x,a)+self.x+1,max(y,b)+self.y+1),dict(fill='',outline='',width=0,tags=tags)
+        else:
+            draw=self.pen.ellipse if kind=='oval' else getattr(self.pen,kind)
+            args=points,fill,opts.get('outline') or None,width
+            if tags=='bank_entry':draw(*args)
+            else:self.draws.append((draw,args))
+            if tags in ('rock','site_cell','bank_entry'):
+                return kind,coords,dict(fill='',outline='',width=0,tags=tags)
+        return False
+
+    def photo(self,canvas):
+        for draw,args in self.draws:draw(*args)
+        header=f'P6\n{self.bitmap.width} {self.bitmap.height}\n255\n'.encode()
+        return tk.PhotoImage(master=canvas,data=header+self.bitmap.tobytes(),format='PPM')
+
+
 class Overlay:
     """Retain equal canvas items, including repeated identical route segments."""
     def __init__(self,canvas,previous):
         self.canvas=canvas
         self.previous=previous
+        self.surface=None
         self.items={}
         self.entries=[]
         self.order=[]
 
     def item(self,kind,*coords,**options):
+        if self.surface is not None:
+            result=self.surface.paint(kind,coords,options)
+            if result is False:return
+            if result is not None:kind,coords,options=result
         signature=kind,coords,tuple(options.items())
         copies=self.items.setdefault(signature,[])
         old=self.previous.get(signature,())
@@ -364,8 +422,11 @@ class Map(tk.Canvas):
         def xy(n):return project(n,w,frame,scale,ox,oy)
         blocked={n for n in view.blocked if x0<=n%w<=x1 and y0<=n//w<=y1} if view.show_blocks else set()
         self.barrier_view=ox,oy,scale,x0,y1,w,blocked
-        key=(view.path,w,frame,scale,frozenset(view.zone),frozenset(view.seen),
+        roads=view.roads & view.seen
+        key=(view.path,w,frame,scale,frozenset(view.zone),frozenset(view.seen),frozenset(roads),
              frozenset(view.new_cells),frozenset(blocked))
+        batch=len(view.visible)>=40 and cols*rows*scale*scale<=1800000
+        key+=(batch,)
         self.image=self.backgrounds.pop(key,None)
         if self.image is None:
             colors=[bytes.fromhex(c) for c in ('101c28','182a39','243d4e','284354','315c63','34646b')]
@@ -378,18 +439,29 @@ class Map(tk.Canvas):
             from relief import background
             rgb=b''.join(cell(x,z) for z in range(y1,y0-1,-1) for x in range(x0,x1+1))
             raster=background(rgb,cols,rows,blocked,w,x0,y1,scale)
+            from PIL import ImageDraw
+            pen=ImageDraw.Draw(raster)
+            stroke=max(2,round(scale*.32))
+            for n in roads:
+                x,y=xy(n)
+                for off in (1,w,w-1,w+1):
+                    if n+off in roads and abs((n+off)%w-n%w)<2:
+                        a,b=xy(n+off)
+                        pen.line((x-ox,y-oy,a-ox,b-oy),fill='#8d7962',width=stroke)
             header=f'P6\n{raster.width} {raster.height}\n255\n'.encode()
-            self.image=tk.PhotoImage(master=self,data=header+raster.tobytes(),format='PPM')
+            self.image=raster if batch else tk.PhotoImage(master=self,data=header+raster.tobytes(),format='PPM')
             # Retain all three typical zoom levels within a 48 MiB pixel budget.
             self.pixels+=cols*rows*scale*scale
             while self.backgrounds and (self.pixels>12_582_912 or len(self.backgrounds)>=12):
                 old=self.backgrounds.pop(next(iter(self.backgrounds)))
-                self.pixels-=old.width()*old.height()
+                self.pixels-=old.width()*old.height() if isinstance(old,tk.PhotoImage) else old.width*old.height
         self.backgrounds[key]=self.image
+        cached=switching and layer in self.layers
+        surface=MapSurface(self.image,ox,oy) if batch and not cached else None
         if not reuse or switching:
-            self.create_image(ox,oy,image=self.image,anchor='nw',tags='fog')
+            self.create_image(ox,oy,image='' if batch else self.image,anchor='nw',tags='fog')
             self.tag_lower('fog')
-        elif self.image is not self.displayed or self.origin!=(ox,oy):
+        elif not batch and (self.image is not self.displayed or self.origin!=(ox,oy)):
             self.coords('fog',ox,oy)
             self.itemconfigure('fog',image=self.image)
         self.displayed=self.image
@@ -405,19 +477,17 @@ class Map(tk.Canvas):
             self.tag_raise('compass','fog')
         self.compass_xy=sx,sy
         self.visible_layer=layer
-        if switching and layer in self.layers:
-            self.hero_items,self.mapping,self.guard_zones,_,self.object_centers,self.prizes=self.layers[layer]
+        if cached:
+            self.hero_items,self.mapping,self.guard_zones,_,self.object_centers,self.prizes,flat=self.layers[layer]
+            if flat:
+                self.coords('fog',ox-64,oy-64)
+                self.itemconfigure('fog',image=flat)
             self.itemconfigure(layer,state='normal')
             self.tag_raise(f'{layer}&&bank_entry','fog')
             return
         old=self.layers[layer][3] if layer in self.layers else {}
         scene=Overlay(self,old)
-        roads=view.roads & view.seen
-        for n in roads:
-            x,y=xy(n)
-            for off in (1,w,w-1,w+1):
-                if n+off in roads and abs((n+off)%w-n%w)<2:
-                    scene.item('line',x,y,*xy(n+off),fill='#8d7962',width=max(2,scale*.32),capstyle='round')
+        scene.surface=surface
         if view.show_blocks:
             for n in blocked & getattr(view,'rocks',set()):
                 x,y=xy(n)
@@ -426,7 +496,13 @@ class Map(tk.Canvas):
                                          fill='#81756c',outline='#e3caa2',tags='rock')
                 self.mapping[item]=('', 'Скала · клетка занята')
             if getattr(view,'heights',None):
-                for a,b,ramp in cliff_edges(view.seen,w,view.heights,view.ramps):
+                # Compute elevation boundaries once per atlas, then filter by fog.
+                cached=getattr(self,'cliffs',None)
+                if cached is None or cached[0] is not view.heights or cached[1]!=w:
+                    possible={n+d for n in view.heights for d in (0,-1,1,-w,w)}
+                    self.cliffs=(view.heights,w,tuple(cliff_edges(possible,w,view.heights,view.ramps)))
+                for a,b,ramp in self.cliffs[2]:
+                    if a not in view.seen or b not in view.seen:continue
                     ax,ay=xy(a)
                     bx,by=xy(b)
                     x,y=(ax+bx)/2,(ay+by)/2
@@ -577,6 +653,12 @@ class Map(tk.Canvas):
             r=max(2,scale*.37)
             item=scene.item('rectangle',x-r,y-r,x+r,y+r,outline=MINT,fill='#1d4746',tags='bank_entry')
             self.mapping[item]=(sites[0],'Подход · '+' / '.join(map(caption,sites)))
+        scene.surface=None
+        flat=None
+        if surface:
+            flat=surface.photo(self)
+            self.coords('fog',surface.x,surface.y)
+            self.itemconfigure('fog',image=flat)
         for node,(x,y) in finished.items():
             r=blade
             if (x,y)!=xy(node):scene.item('line',*xy(node),x,y,fill='#8495a4')
@@ -670,4 +752,4 @@ class Map(tk.Canvas):
                     del self.layers[other]
         self.addtag_withtag(layer,'!overlay&&!fog&&!compass')
         self.addtag_withtag('overlay',layer)
-        self.layers[layer]=(self.hero_items,self.mapping,self.guard_zones,items,self.object_centers,self.prizes)
+        self.layers[layer]=(self.hero_items,self.mapping,self.guard_zones,items,self.object_centers,self.prizes,flat)

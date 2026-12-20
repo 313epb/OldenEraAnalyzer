@@ -161,12 +161,13 @@ class Atlas:
     def save(self,path,partial=False,guards=None):
         target=path.with_suffix('.map.json')
         tmp=target.with_suffix('.tmp')
-        tmp.write_text(json.dumps(dict(roads=sorted(self.paths),objects=list(self.features.values()),
+        from scout_journal import compact_line,MAP_FIELDS
+        tmp.write_text(compact_line(dict(roads=sorted(self.paths),objects=list(self.features.values()),
                                        blocked=sorted(self.blocked),mirrored=sorted(getattr(self,'mirrored',())),
                                        oriented=True,rocks=sorted(getattr(self,'rocks',())),
                                        heights=getattr(self,'heights',{}),ramps=sorted(getattr(self,'ramps',())),
                                        guards=guards,stock=getattr(self,'stock',{}),visits=getattr(self,'visits',{}),
-                                       partial=partial),separators=(',',':')),encoding='utf8')
+                                       partial=partial),MAP_FIELDS),encoding='utf8')
         tmp.replace(target)
 
 def track(d,path,state,latest,stop,journal):
@@ -181,7 +182,8 @@ def track(d,path,state,latest,stop,journal):
         previous_map=path.with_suffix('.map.json')
         saved_objects=[]
         if previous_map.exists():
-            previous=json.loads(previous_map.read_bytes())
+            from scout_journal import unpack_payload
+            previous=unpack_payload(json.loads(previous_map.read_bytes()))
             saved_objects=previous.get('objects',[])
             atlas.visits=previous.get('visits',{})
             atlas.stock=previous.get('stock',{})

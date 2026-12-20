@@ -50,6 +50,7 @@ def check(ok):
 
 def import_game(source, scouting, battles):
     from scout_archive import Library
+    from scout_journal import unpack_payload
     scouting.mkdir(parents=True,exist_ok=True)
     battles.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(dir=battles) as tmp, ZipFile(source) as z:
@@ -76,21 +77,24 @@ def import_game(source, scouting, battles):
             with z.open(name) as src, path.open('xb') as dst:
                 shutil.copyfileobj(src,dst)
             if path.suffix=='.json':
-                json.loads(path.read_bytes())
+                obj=json.loads(path.read_bytes())
+                if path.name.endswith('.map.json'):unpack_payload(obj)
         lib = Library(stage)
         lib.update(runs)
         for p in runs:
             check(lib.index[p]['game']==game)
             with p.open('rb') as f:
                 for line in f:
-                    r=json.loads(line)
+                    r=unpack_payload(json.loads(line))
                     if 'guards' not in r:
                         check(r.get('title',game[0])==game[0] and str(r.get('seed') or game[1])==game[1])
         for folder in fights:
             meta=json.loads((folder/'session.json').read_bytes())
             check((meta['title'],str(meta['seed']))==game)
             with (folder/'positions.jsonl').open('rb') as f:
-                check(isinstance(json.loads(f.readline()),dict))
+                first=json.loads(f.readline())
+                check(isinstance(first,dict))
+                unpack_payload(first)
         pending = []
         for name in names:
             root, rel = name.split('/',1)

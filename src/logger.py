@@ -594,7 +594,8 @@ class App:
             title='Запись…'
             try:
                 with positions.open(encoding='utf8') as fp:
-                    f=json.loads(fp.readline())
+                    from scout_journal import unpack_payload
+                    f=unpack_payload(json.loads(fp.readline()))
                 hero=(f.get('heroes') or [None])[0]
                 title=labels().get(hero['hero'],hero['hero']) if hero else 'Бой'
             except (OSError,ValueError):pass

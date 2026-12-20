@@ -6,6 +6,7 @@ from functools import lru_cache
 from damage import count, predict
 from moves import options
 from shackles import update
+from scout_journal import compact_line,unpack_payload,BATTLE_FIELDS
 
 ROOT = DATA / 'Battles'
 URGO = 'Direct-20261216-164215'
@@ -60,6 +61,15 @@ def pack_position(frame,previous,step):
     return data
 
 
+def position_line(frame,previous,step,seq,stamp,has_field):
+    # Replay.frame already derives these two fields from the board and stats.
+    # Preserve them for incomplete recordings where that is not possible.
+    row=pack_position(frame,previous,step)
+    if has_field and all('stats' in u for u in frame['units']):
+        row={k:v for k,v in row.items() if k not in ('options','predictions')}
+    return compact_line(dict(time=stamp,after_event=seq,**row),BATTLE_FIELDS), (row.get('frame_step',0)+1)%POSITION_INTERVAL
+
+
 def position_records(lines):
     """Read both full JSONL and compact records. Never patch across a gap."""
     previous=None
@@ -68,6 +78,7 @@ def position_records(lines):
         try:
             row=json.loads(line)
             if not isinstance(row,dict):raise ValueError('invalid battle frame')
+            if '_z1' in row:unpack_payload(row)
             if 'frame_step' in row:
                 index=row.pop('frame_step')
                 if previous is None or index!=step+1 or not 1<=index<POSITION_INTERVAL:

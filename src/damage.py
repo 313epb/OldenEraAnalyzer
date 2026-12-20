@@ -102,10 +102,11 @@ def predict(frame,options):
 
 def report(folder):
     folder=Path(folder)
-    from replay import records
-    frames=records(folder/'positions.jsonl')
+    from replay import Replay
+    replay=Replay(folder)
     result=[]
-    for i,f in enumerate(frames,1):
+    for i in range(1,len(replay.frames)+1):
+        f=replay.frame(i-1)
         if not f.get('options'):continue
         row=dict(uid=f['active'],choices=predict(f,f['options']))
         if result and row==result[-1]['prediction']:continue
