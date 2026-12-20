@@ -346,6 +346,11 @@ def record_session(resume=None):
                 if latest[0] is None:latest[0]=(seen,time.time())
                 threading.Thread(target=track,args=(d,path,state,latest,stop,journal),daemon=True).start()
                 tracking=True
+                if owner is None and not state['battle']:
+                    def warm():
+                        from direct import warm_battle_ui
+                        warm_battle_ui()
+                    threading.Thread(target=warm,daemon=True).start()
                 if owner is not None:
                     import os
                     marker=ROOT.parent/'active-adventure.txt'

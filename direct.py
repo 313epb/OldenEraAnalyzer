@@ -13,21 +13,23 @@ def pool(view):
  texts=q(pools+64)
  if label(q(q(texts+16)+16))=='TextMeshProUGUI[]':return texts
  return 0
-def find():
+def find(quick=False):
  cache=root/'mini.json'
- if cache.exists():
-  saved=json.loads(cache.read_text())
+ try:
+  saved=json.loads(cache.read_bytes())
   if saved['pid']==pid and pool(saved['view']):return saved['view']
+ except (OSError,ValueError,TypeError,KeyError):pass
  from oe_log import mini_class_name
  namespace=b'Hex.Session.Battle.BattleLog\0'
- for ref in battle_refs(mini_class_name(),preferred=256<<20):
+ for ref in battle_refs(mini_class_name(),preferred=256<<20,quick=quick):
   if read(q(ref+8),len(namespace))!=namespace:continue
-  for v in battle_refs(ref-16,preferred=48<<20):
+  for v in battle_refs(ref-16,preferred=48<<20,quick=quick):
    if not q(v+8) and pool(v):
-    cache.write_text(json.dumps(dict(pid=pid,view=v)))
+    try:cache.write_text(json.dumps(dict(pid=pid,view=v)))
+    except OSError:pass
     return v
  raise RuntimeError('Open manual combat and retry')
-def tactics_view():
+def tactics_view(quick=False):
  # The log presenter has no last event during placement. Locate the tactics panel
  # independently so a cold search never blocks event collection.
  from oe_log import mini_class_name
@@ -38,9 +40,9 @@ def tactics_view():
   if saved['pid']==pid and label(t)=='BhBattleTacticsView' and q(t+16):return t
  except (OSError,ValueError,TypeError,KeyError):pass
  ns=b'Hex.Session.UI\0'
- for ref in battle_refs(mini_class_name(b'BhBattleTacticsView'),preferred=256<<20):
+ for ref in battle_refs(mini_class_name(b'BhBattleTacticsView'),preferred=256<<20,quick=quick):
   if read(q(ref+8),len(ns))!=ns:continue
-  for t in battle_refs(ref-16,limit=17<<20,preferred=16<<20):
+  for t in battle_refs(ref-16,limit=17<<20,preferred=16<<20,quick=quick):
    if not q(t+8) and q(t+16) and label(q(t+288))=='BhBattleTacticsSwords':
     try:cache.write_text(json.dumps(dict(pid=pid,view=t)))
     except OSError:pass
@@ -50,6 +52,16 @@ def tactics_view():
 def prepare_tactics(result):
  try:result.append(tactics_view())
  except (OSError,ValueError,RuntimeError):return
+
+def warm_battle_ui():
+ # Resolve UI handles only. No encounter, side or field is read until ModeBattle.
+ for locate in (tactics_view,find):
+  try:locate(quick=True)
+  except (OSError,ValueError,RuntimeError):pass
+
+def prepare_log(result):
+ try:result.append(find())
+ except (OSError,ValueError,RuntimeError) as err:result.append(err)
 
 def message(t):
  if label(t)!='TextMeshProUGUI':return ''
@@ -92,10 +104,13 @@ def record(b=0):
  if not world and info and info.get('multiplayer'):return
  require_play(world)
  panels=[]
+ logs=[]
  if info and not info.get('multiplayer') and getattr(session.session,'local',False) is True:
     import threading
     threading.Thread(target=prepare_tactics,args=(panels,),daemon=True).start()
- view=find()
+    threading.Thread(target=prepare_log,args=(logs,),daemon=True).start()
+    view=None
+ else:view=find()
  require_play(world)
  if key and (session.read() or {}).get('key')!=key:return
  folder=root/datetime.datetime.now().strftime('Direct-%Y%m%d-%H%M%S-%f')
@@ -115,18 +130,32 @@ def record(b=0):
   while True:
    require_play(world)
    if end.ended() or (key and (session.read() or {}).get('key')!=key):
-    if not info or not info.get('multiplayer'):tracker.tick(view,cursor.seq)
+    if view and (not info or not info.get('multiplayer')):tracker.tick(view,cursor.seq)
     if tracker.path.exists():tracker.casts.save()
     print('Battle ended',cursor.seq)
     break
-   if not pool(view):
+   if view is None and logs:
+    if isinstance(logs[0],Exception):raise logs[0]
+    view=logs[0]
+    due=0
+   now=time.monotonic()
+   if view is not None and not pool(view):
     print('Disconnected from battle UI')
     break
-   now=time.monotonic()
-   current=battle(view)
-   if not current and not started and not cursor.seq and panels and panels[0]:
+   current=battle(view) if view else 0
+   if not current and not cursor.seq and panels and panels[0]:
     from positions import tactics_battle
     current=tactics_battle(panels[0])
+   if view is None:
+    # The log can take much longer to locate than the live tactics panel.
+    # This loop is the only writer. Never stamp post-placement play as event 0.
+    if current and now>=due:
+     if tracker.b and current!=tracker.b:break
+     tracker.b=current
+     tracker.tick(0,0)
+     due=now+.06
+    time.sleep(.015)
+    continue
    if current:
     if tracker.b and current!=tracker.b:
      print("Battle instance changed")

@@ -132,6 +132,9 @@ class Tracker:
      self.field_saved=True
    own=(self.session_info or {}).get('battle_side')
    frame=snapshot(self.b,own)
+   if not view and not seq:
+    if frame['active'] is not None or not frame['queue']:return
+    if not {0,1}<={u['side'] for u in frame['units'] if u.get('cell')}:return
    if not hasattr(self,'laws'):
     from adventure import battle_laws
     self.laws=battle_laws(self.world)

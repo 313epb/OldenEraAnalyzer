@@ -275,6 +275,39 @@ showLastDayMode: False
             s.feed(start)
             self.assertIsNone(s.active)
 
+    def test_placement_is_saved_while_log_is_still_loading(self):
+        import threading
+        spec=importlib.util.spec_from_file_location('early_direct',Path(__file__).with_name('direct.py'))
+        recorder=importlib.util.module_from_spec(spec)
+        positions=Mock()
+        positions.battle.return_value=51
+        positions.tactics_battle.return_value=51
+        written=threading.Event()
+        log_ready=threading.Event()
+        tracker=positions.Tracker.return_value
+        tracker.tick.side_effect=lambda view,seq:written.set() if not view else None
+        def delayed_log():
+            if not written.wait(2):raise RuntimeError('journal blocked the first frame')
+            log_ready.set()
+            return 82
+        modules=dict(oe_log=Mock(pid=1),positions=positions,adventure=Mock(),fairplay=Mock())
+        with TemporaryDirectory() as tmp,patch.dict(sys.modules,modules),patch.dict(os.environ,OE_CAPTURE_KEY='session'),patch('campaigns.Monitor') as monitor:
+            spec.loader.exec_module(recorder)
+            recorder.root=Path(tmp)
+            recorder.find=delayed_log
+            recorder.tactics_view=lambda:71
+            recorder.pool=lambda view:1
+            recorder.q=lambda address:0
+            recorder.EndSignal=Mock()
+            recorder.EndSignal.return_value.ended.side_effect=log_ready.is_set
+            monitor.return_value.session.local=True
+            monitor.return_value.read.return_value={'key':'session'}
+            recorder.record()
+            self.assertTrue(written.is_set())
+            self.assertEqual(tracker.tick.call_args_list[0],unittest.mock.call(0,0))
+            self.assertEqual(tracker.b,51)
+            positions.tactics_battle.assert_called_with(71)
+
     def test_multiple_log_updates_keep_same_session(self):
         spec=importlib.util.spec_from_file_location('capture_test',Path(__file__).with_name('direct.py'))
         recorder=importlib.util.module_from_spec(spec)
