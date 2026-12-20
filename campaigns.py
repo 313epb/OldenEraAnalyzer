@@ -116,6 +116,11 @@ class Session:
     def recording_title(self):
         return self.title+(' · Сеть' if self.network else '')
 
+    def can_prepare_local(self):
+        # The ready line precedes the first day by several frames.
+        return bool(self.local and not self.network and self.normal and self.seed
+                    and self.side is not None and not self.day and (self.loading or self.ready))
+
     def can_record(self):
         return bool(not self.loading and self.day and (self.local or self.can_log_points()))
 

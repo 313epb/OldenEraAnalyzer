@@ -1049,7 +1049,7 @@ class App:
         dialog.grab_set()
     def capture_environment(self):
         env=game_process.environment(self.target)
-        for key in ('OE_NET_OWNER','OE_NET_SEED','OE_CAPTURE_KEY'):env.pop(key,None)
+        for key in ('OE_NET_OWNER','OE_NET_SEED','OE_CAPTURE_KEY','OE_PREPARE_LOCAL'):env.pop(key,None)
         session=self.monitor.session
         if session and session.network:
             env.update(OE_NET_OWNER=str(session.side),OE_NET_SEED=session.seed)
@@ -1140,7 +1140,7 @@ class App:
             if session and session.network and self.adventure.returncode not in (0,BLOCKED):
                 self.points_only=True
             self.adventure=None
-            self.next_scan=now+8
+            self.next_scan=now+(.25 if session and session.can_prepare_local() and not session.network else 8)
         if self.proc and self.proc.poll()==BLOCKED:
             self.blocked_generation=generation
             self.halt()
@@ -1151,10 +1151,12 @@ class App:
             self.scouting.active_path=None
             self.follow=False
             return
-        if self.auto and session and session.can_record() and not session.active and not self.proc and not self.adventure and now>=self.next_scan:
+        if self.auto and session and (session.can_record() or session.can_prepare_local()) and not session.active and not self.proc and not self.adventure and now>=self.next_scan:
             cmd=[sys.executable,str(Path(__file__).with_name('adventure.py'))]
             if self.resume_log:cmd.append(self.resume_log)
-            self.adventure=self.launch_capture(cmd,env=self.capture_environment(),
+            env=self.capture_environment()
+            if session.can_prepare_local() and not session.network:env['OE_PREPARE_LOCAL']=session.seed
+            self.adventure=self.launch_capture(cmd,env=env,
                 creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0),stderr=subprocess.DEVNULL)
             self.points_only=False
             self.resume_log=None
@@ -1223,6 +1225,13 @@ class App:
                     self.status.config(text='Запись остановлена · выберите процесс заново')
             active=self.monitor.read() if self.auto else None
             session=self.monitor.session
+            if self.auto and session and session.can_prepare_local():
+                self.halt()
+                self.adventure_tick()
+                self.scouting.active_path=None
+                for status in (self.status,self.scouting.status):
+                    status.config(text='Загрузка · подготовка записи')
+                return
             if self.auto and (not session or not session.can_record()):
                 self.stop_adventure()
                 self.halt()
