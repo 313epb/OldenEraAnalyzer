@@ -14,7 +14,7 @@ import time
 import urllib.request
 from urllib.parse import urlsplit
 
-BASE = 'https://github.com/313epb/OldenEraAnalyzer/releases/'
+BASE = 'https://github.com/313epb/OldenEraLogger/releases/'
 APP = Path(__file__).resolve().parent
 TAG = (APP/'release.txt').read_text(encoding='ascii').strip() if (APP/'release.txt').exists() else 'v1.15.0-0'
 

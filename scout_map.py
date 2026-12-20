@@ -3,7 +3,7 @@ import tkinter as tk
 from functools import lru_cache
 from replay import labels
 from artifact_effects import artifact_effect
-from banks import mark as bank_mark
+from banks import mark as bank_mark,reward
 from terrain import masks,site_shape,footprint,cliff_edges
 
 GOLD='#ffd178'
@@ -188,6 +188,15 @@ class Map(tk.Canvas):
         if self.pointer:self.create_image(x+39,y+40,image=self.pointer,tags='tip')
         self.create_text(x+(68 if self.pointer else 18),y+40,anchor='w',text=title,
                          width=245,font=('Segoe UI',10,'bold'),fill=INK,tags='tip')
+        prize=self.prizes.get(ids[0]) if ids else None
+        if prize:
+            unit,num,suffix=prize
+            art=self.icons.get(unit,30)
+            _,_,_,bottom=self.bbox('tip')
+            start=x+(68 if self.pointer else 18)
+            if art:self.create_image(start+15,bottom+17,image=art,tags='tip')
+            self.create_text(start+(35 if art else 0),bottom+17,anchor='w',text=f'{caption(unit)} ×{num}{suffix}',
+                             width=245,font=('Segoe UI',10,'bold'),fill=MINT,tags='tip')
         l,u,r,b=self.bbox('tip')
         box=self.create_rectangle(l-8,u-5,r+8,b+5,fill='#08121c',outline='#537089',tags='tip')
         self.tag_lower(box)
@@ -268,6 +277,7 @@ class Map(tk.Canvas):
     def paint(self,view,anchor=None,zoom_only=False):
         self.delete('locator')
         self.object_centers={}
+        self.prizes={}
         previous=getattr(self,'camera',None)
         width,height=self.winfo_width(),self.winfo_height()
         valid=bool(view.records and view.seen and min(width,height)>=60)
@@ -372,7 +382,7 @@ class Map(tk.Canvas):
         self.compass_xy=sx,sy
         self.visible_layer=layer
         if switching and layer in self.layers:
-            self.hero_items,self.mapping,self.guard_zones,_,self.object_centers=self.layers[layer]
+            self.hero_items,self.mapping,self.guard_zones,_,self.object_centers,self.prizes=self.layers[layer]
             self.itemconfigure(layer,state='normal')
             self.tag_raise(f'{layer}&&bank_entry','fog')
             return
@@ -527,13 +537,17 @@ class Map(tk.Canvas):
             prefix=kind+' · ' if kind in FRAMES and sid not in AMPLIFIERS else ''
             self.mapping[item]=(sid,prefix+caption(sid)+(f' ×{count}' if count else '')+('  ·  '+status_text if gone or bank_empty else '  ·  открыто' if new else ''))
             level=getattr(view,'bank_sizes',{}).get(bank_mark(n,sid))
+            prize=reward(sid,level,getattr(view,'hire_stock',{}).get(bank_mark(n,sid))) if not (bank_empty or gone) else None
+            if prize:self.prizes[item]=prize
             if level is not None:
-                status='Размер '+str(level) if level else 'Проверено · размер не определён'
-                self.mapping[item]=(sid,self.mapping[item][1]+' · '+status)
+                title=prefix+caption(sid)+(f' ({level})' if level else ' · размер не определён')
+                if gone or bank_empty:title+=' · '+status_text
+                self.mapping[item]=(sid,title)
                 bx,by=px+(-1 if n not in mirrored else 1)*d*.38,py-d*.38
                 for badge_id in (scene.item('oval',bx-8,by-8,bx+8,by+8,fill=BASE,outline=GOLD),
                                  scene.item('text',bx,by,text=str(level or '✓'),fill=GOLD,font=('Segoe UI',9,'bold'))):
                     self.mapping[badge_id]=self.mapping[item]
+                    if prize:self.prizes[badge_id]=prize
         for node,sites in approaches.items():
             x,y=xy(node)
             r=max(2,scale*.37)
@@ -632,4 +646,4 @@ class Map(tk.Canvas):
                     del self.layers[other]
         self.addtag_withtag(layer,'!overlay&&!fog&&!compass')
         self.addtag_withtag('overlay',layer)
-        self.layers[layer]=(self.hero_items,self.mapping,self.guard_zones,items,self.object_centers)
+        self.layers[layer]=(self.hero_items,self.mapping,self.guard_zones,items,self.object_centers,self.prizes)

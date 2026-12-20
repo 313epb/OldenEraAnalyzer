@@ -20,6 +20,50 @@ def variants():
                                    if sum(o['value']==opt['value'] for o in options)==1}
     return result
 
+@lru_cache(maxsize=1)
+def rewards():
+    result={}
+    try:
+        from game_assets import z
+        def rows(path):
+            return json.loads(z.read(path).decode('utf-8-sig'),strict=False)['array']
+        for path in z.namelist():
+            if not path.startswith('DB/objects_logic/event_banks/guarded_') or not path.endswith('.json'):continue
+            for row in rows(path):
+                if row['id'] not in SIZED:continue
+                for level,v in enumerate(row['variants'],1):
+                    for r in v['rewardSet']['rewards']:
+                        if r['rewardType'] not in ('HeroUnitsReward','SideResReward'):continue
+                        unit,num=r['parameters'][:2]
+                        if r['rewardType']=='SideResReward':unit='resource_'+unit
+                        result[row['id'],level]=(unit,int(num),' + артефакты' if row['id']=='dragon_utopia' else '')
+        for row in rows('DB/objects_logic/hires/barracks.json'):
+            for group in row['unitsData']['units'][:1]:
+                result[row['id'],None]=(group['sids'][0],group['weeklyIncrement'],' в неделю')
+    except (ImportError,OSError,RuntimeError,KeyError,IndexError,TypeError,ValueError):pass
+    return result
+
+
+def reward(sid,level=None,stock=None):
+    if not sid.startswith('barracks_') and not level:return None
+    data=rewards().get((sid.removeprefix('custom_'),level))
+    if data and stock is not None and sid.startswith('barracks_'):
+        return data[0],stock,' доступно'
+    return data
+
+
+def hire_count(ptr,side):
+    from adventure import items,integer
+    from oe_log import q,name
+    if integer(ptr+36)!=side or side not in items(q(ptr+80),'i',32):return None
+    assortment=q(ptr+112)
+    if name(q(assortment))!='DataHireAssortment':return None
+    sets=items(q(assortment+16),limit=16)
+    if len(sets)!=1 or name(q(sets[0]))!='HiredUnitSet':return None
+    amount=integer(sets[0]+32)
+    return amount if 0<=amount<=100000 else None
+
+
 def size(sid,value):
     # A custom garrison does not necessarily follow the standard scale.
     return variants().get(sid,{}).get(value,0)

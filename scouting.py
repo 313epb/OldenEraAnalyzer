@@ -731,6 +731,7 @@ class Scouting:
             atlas=json.loads(path.with_suffix('.map.json').read_bytes()) if mapstamp else {}
             self.objects=atlas.get('objects',[])
             self.visits=atlas.get('visits')
+            self.stock=atlas.get('stock',{})
             self.mirrored=set(atlas.get('mirrored',[]))
             self.roads=set(atlas.get('roads',[]))
             self.terrain=set(atlas.get('blocked',[]))
@@ -855,6 +856,8 @@ class Scouting:
         self.visible=[o for o in self.objects if o[0] in self.seen and
                       (o[3] is None or o[3]>=turn_start)]
         self.until=stamp
+        self.hire_stock={k:next((count for at,count in reversed(history) if at<=stamp),None)
+                         for k,history in self.stock.items()}
         from banks import visible_sizes
         self.bank_sizes=visible_sizes(self.records,end)
         self.guards={g['node']:g for g in self.guard_log or ()
@@ -1004,9 +1007,16 @@ class Scouting:
         self.tip_row=row
         icon=self.icons.get(sid,42,'tile',color)
         if icon:tk.Label(tip,image=icon,bg=BG).grid(row=0,column=0,rowspan=2,padx=(9,0),pady=8)
-        label(tip,caption(sid),color,10,True,wraplength=242,justify='left').grid(
+        from banks import reward
+        prize=reward(sid,level) if (node,sid) not in self.empty_banks else None
+        title=f'{kind} · {caption(sid)} ({level})' if level else caption(sid)
+        if prize:
+            unit,num,suffix=prize
+            art=self.icons.get(unit,30)
+            body=f'  {caption(unit)} ×{num}{suffix}'
+        label(tip,title,color,10,True,wraplength=242,justify='left').grid(
             row=0,column=1,sticky='w',padx=10,pady=(8,2 if body else 8))
-        if body:label(tip,body,INK,10,wraplength=242,justify='left').grid(
+        if body:label(tip,body,INK,10,wraplength=242,justify='left',image=(art or '') if prize else '',compound='left').grid(
             row=1,column=1,sticky='w',padx=10,pady=(0,9))
         x=tree.winfo_rootx()-root.winfo_rootx()-9
         y=tree.winfo_rooty()-root.winfo_rooty()+event.y
@@ -1044,7 +1054,7 @@ class Scouting:
             for target,level in entries:
                 node,sid=target
                 title=caption(sid)
-                if level:title+=f' · {level}'
+                if level:title+=f' ({level})'
                 icon=self.icons.get(sid,22,'tile',FRAMES[category(sid)][0])
                 item=tree.insert('','end',text=title,image=icon or '',
                     values=(f'{node%width}, {node//width}',))
@@ -1149,7 +1159,14 @@ class Scouting:
         if not self.mapstamp:
             t.insert('end','В записи пока нет координат объектов.\n\n','note')
         else:
-            from banks import mark
+            from banks import mark,reward
+            def insert_prize(prize):
+                if not prize:return
+                unit,num,suffix=prize
+                art=self.icons.get(unit,24)
+                if art:t.image_create('end',image=art,align='center')
+                else:t.insert('end',caption(unit))
+                t.insert('end',f' ×{num}{suffix}')
             checked=[]
             for n,sid,_,_ in self.visible:
                 if category(sid)!='Банк':continue
@@ -1159,7 +1176,10 @@ class Scouting:
                 t.insert('end','Проверенные банки\n','head')
                 for n,sid,level in checked:
                     start=t.index('end-1c')
-                    t.insert('end',caption(sid)+' · '+(f'размер {level}' if level else 'проверено'))
+                    t.insert('end',caption(sid)+(f' ({level})  ' if level else ' · проверено'))
+                    prize=reward(sid,level)
+                    if (n,sid) in self.empty_banks:t.insert('end',' · Пусто')
+                    else:insert_prize(prize)
                     link(start,[(n,sid)])
                     t.insert('end','\n')
                 t.insert('end','\n')
@@ -1177,7 +1197,12 @@ class Scouting:
                 border=AMPLIFIERS[sid][1] if sid in AMPLIFIERS else None
                 icon=self.icons.get(sid,24,'tile',border)
                 if icon:t.image_create('end',image=icon,align='center',pady=2)
-                t.insert('end','  '+caption(sid)+(f'  ×{amount}' if amount>1 else '')+'\n')
+                t.insert('end','  '+caption(sid)+(f'  ×{amount}' if amount>1 else ''))
+                if category(sid)=='Нычка':
+                    stock=self.hire_stock.get(mark(*locations[sid][0])) if amount==1 else None
+                    t.insert('end','  ')
+                    insert_prize(reward(sid,stock=stock))
+                t.insert('end','\n')
                 link(start,locations[sid])
                 if category(sid)=='Артефакт':
                     t.insert('end',artifact_effect(sid)+'\n\n','note')
@@ -1189,7 +1214,6 @@ class Scouting:
                 block(title,describe(st[field],labels()))
             block('Армия',describe(h['army'],labels()))
         block('Все герои · прирост',describe(self.total,RES))
-        block('Без привязки',describe(self.unknown,RES))
         if self.guard_log is None:t.insert('end','В записи нет данных об охране.\n','note')
         if self.partial_terrain:t.insert('end','В старой записи отмечены только занятые зданиями клетки.\n\n','note')
         t.config(state='disabled')

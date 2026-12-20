@@ -35,9 +35,7 @@ jobs:
           $exe = 'publish/Logger.exe'
           $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
           @{tag=$tag; sha256=$hash; size=(Get-Item $exe).Length} | ConvertTo-Json -Compress | Set-Content publish/update.json -Encoding ascii
-          # v1.14 clients fetch the old asset name and verify the same hash.
-          Copy-Item $exe publish/Analyzer.exe
-          gh release create $tag $exe publish/Analyzer.exe $zip publish/update.json --target $env:GITHUB_SHA --title "Logger $tag" --notes "Windows x64 · Скачайте Logger.exe. Обновления доступны в приложении. SHA-256 Logger.exe: $hash"
+          gh release create $tag $exe $zip publish/update.json --target $env:GITHUB_SHA --title "Logger $tag" --notes "Windows x64 · Скачайте Logger.exe. Обновления доступны в приложении. SHA-256 Logger.exe: $hash"
   download:
     needs: publish
     runs-on: ubuntu-latest
@@ -62,5 +60,5 @@ jobs:
             git fetch --depth=1 origin refs/heads/download
             parents=(-p "$(git rev-parse FETCH_HEAD)")
           fi
-          commit=$(git commit-tree "$(git write-tree)" "${parents[@]}" -m "OldenEraAnalyzer $OE_RELEASE_TAG")
+          commit=$(git commit-tree "$(git write-tree)" "${parents[@]}" -m "OldenEraLogger $OE_RELEASE_TAG")
           git push origin "$commit:refs/heads/download"

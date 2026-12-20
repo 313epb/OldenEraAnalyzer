@@ -72,7 +72,7 @@ def claim_recorder(pid, role):
     create.argtypes=(w.LPVOID,w.BOOL,w.LPCWSTR)
     create.restype=w.HANDLE
     c.set_last_error(0)
-    handle=w.HANDLE(create(None,False,fr'Local\OldenEraAnalyzer-{pid}-{role}'))
+    handle=w.HANDLE(create(None,False,fr'Local\OldenEraLogger-{pid}-{role}'))
     error=c.get_last_error()
     if not handle:raise c.WinError(error)
     if error==183:
@@ -82,7 +82,7 @@ def claim_recorder(pid, role):
 
 def connect():
     if not os.getenv('OE_PID'):
-        raise RuntimeError('Выберите процесс в анализаторе')
+        raise RuntimeError('Выберите процесс в логгере')
     identity=int(os.environ['OE_PID']),int(os.environ['OE_START']),os.environ['OE_GAME']
     verify(identity)
     from campaigns import Monitor

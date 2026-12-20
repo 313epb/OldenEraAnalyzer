@@ -5,6 +5,30 @@ from scout_journal import Journal,encode,decode,apply_guards
 
 
 class JournalTests(unittest.TestCase):
+    def test_hire_stock_only_for_own_scouted_dwelling(self):
+        import banks,sys
+        from unittest.mock import Mock,patch
+        api,memory=Mock(),Mock()
+        memory.q.side_effect={180:1,212:2,2:3,18:4,5:6}.__getitem__
+        memory.name.side_effect={3:'DataHireAssortment',6:'HiredUnitSet'}.__getitem__
+        api.integer.side_effect={136:0,37:0}.__getitem__
+        api.items.side_effect=lambda p,*a,**kw:{1:[0],4:[5]}[p]
+        with patch.dict(sys.modules,adventure=api,oe_log=memory):
+            self.assertIsNone(banks.hire_count(100,1))
+            self.assertEqual(banks.hire_count(100,0),0)
+
+    def test_rewards_only_when_known(self):
+        import banks
+        from unittest.mock import patch
+        table={('jousting_range',2):('sunlight_cavalry',8,''),
+               ('barracks_unfrozen_5',None):('succubus',3,' в неделю')}
+        with patch.object(banks,'rewards',return_value=table):
+            self.assertIsNone(banks.reward('jousting_range'))
+            self.assertIsNone(banks.reward('jousting_range',0))
+            self.assertEqual(banks.reward('jousting_range',2),('sunlight_cavalry',8,''))
+            self.assertEqual(banks.reward('barracks_unfrozen_5'),('succubus',3,' в неделю'))
+            self.assertEqual(banks.reward('barracks_unfrozen_5',stock=0),('succubus',0,' доступно'))
+
     def test_visited_empty_requires_local_visit_and_no_garrison(self):
         import banks,sys
         from unittest.mock import Mock,patch
@@ -341,7 +365,7 @@ class HeroCardTests(unittest.TestCase):
 
     def test_battle_card_counts_only_own_living_units(self):
         from types import SimpleNamespace
-        from analyzer import App
+        from logger import App
         frame=dict(heroes=[dict(hero='example',equipment=[None]*14)],
                    time='2026-01-01T12:00:00',units=[
                        dict(unit='a',side=0,initial_count=3),

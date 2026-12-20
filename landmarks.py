@@ -79,6 +79,8 @@ class Atlas:
         self.pending={}
         self.bank_candidates={}
         self.visit_candidates={}
+        self.hire_candidates={}
+        self.stock={}
         self.visits={}
         self.bank_sizes={}
         self.scanned=set()
@@ -110,6 +112,9 @@ class Atlas:
                 if oid in self.flipped_ids:self.mirrored.add(n)
                 self.features[oid]=[n,sid,amount,None]
                 self.pending[oid]=p
+                if sid.startswith('barracks_') and name(q(p)) in ('ObjHire','ObjHireWithGrownGuard'):
+                    from banks import mark
+                    self.hire_candidates[mark(n,sid)]=p
                 if name(q(p))=='ObjEventBank':
                     from banks import variants,mark
                     self.visit_candidates[mark(n,sid)]=p
@@ -124,15 +129,22 @@ class Atlas:
                 changed=True
         return changed
 
-    def check_visits(self,side,stamp):
-        from banks import visited_empty
+    def check_visits(self,side,stamp,initial=False):
+        from banks import visited_empty,hire_count
         changed=False
+        for key,p in self.hire_candidates.items():
+            try:amount=hire_count(p,side)
+            except (ValueError,IndexError,struct.error,OSError):continue
+            history=self.stock.get(key,[])
+            if amount!=(history[-1][1] if history else None):
+                self.stock.setdefault(key,[]).append([stamp,amount])
+                changed=True
         for key,p in tuple(self.visit_candidates.items()):
             if key not in self.visits:
                 try:
                     if not visited_empty(p,side):continue
                 except (ValueError,IndexError,struct.error,OSError):continue
-                self.visits[key]=stamp
+                self.visits[key]=0 if initial else stamp
                 changed=True
             del self.visit_candidates[key]
         return changed
@@ -153,7 +165,7 @@ class Atlas:
                                        blocked=sorted(self.blocked),mirrored=sorted(getattr(self,'mirrored',())),
                                        oriented=True,rocks=sorted(getattr(self,'rocks',())),
                                        heights=getattr(self,'heights',{}),ramps=sorted(getattr(self,'ramps',())),
-                                       guards=guards,visits=getattr(self,'visits',{}),
+                                       guards=guards,stock=getattr(self,'stock',{}),visits=getattr(self,'visits',{}),
                                        partial=partial),separators=(',',':')),encoding='utf8')
         tmp.replace(target)
 
@@ -172,6 +184,7 @@ def track(d,path,state,latest,stop,journal):
             previous=json.loads(previous_map.read_bytes())
             saved_objects=previous.get('objects',[])
             atlas.visits=previous.get('visits',{})
+            atlas.stock=previous.get('stock',{})
         guards=GuardLog()
         prev=None
         while not stop.is_set():
@@ -182,7 +195,7 @@ def track(d,path,state,latest,stop,journal):
                     require_play(d)
                     journal.update_guards(guards.active,stamp)
                 changed=atlas.update(seen,stamp)
-                if atlas.check_visits(side,stamp if prev is not None else 0) or changed or prev is None:
+                if atlas.check_visits(side,stamp,prev is None) or changed or prev is None:
                     require_play(d)
                     if saved_objects:
                         present={(obj[0],obj[1]) for obj in atlas.features.values()}
