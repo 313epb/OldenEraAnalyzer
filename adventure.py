@@ -221,7 +221,12 @@ def record_session(resume=None):
         try:
             state,mask=snapshot(d)
             explored={i for i,v in enumerate(mask) if v}
-            if resume_snapshot(candidate,seed,state,explored):
+            from scout_journal import recover_turn
+            restored=recover_turn(candidate,s,state,explored,local_seed=seed) if seed is not None else None
+            if restored:
+                saved,seen,guards=restored
+                latest[1]=saved['banks']
+                last=saved,mask
                 path=candidate
                 mode='a'
                 seen=explored

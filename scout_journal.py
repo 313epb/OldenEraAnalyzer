@@ -139,7 +139,7 @@ def match_path(root,session):
             if isinstance(header,dict) and same_match(header,session):return path
         except (OSError,ValueError,TypeError):continue
 
-def recover_turn(path,session,state,visible):
+def recover_turn(path,session,state,visible,*,local_seed=None):
     previous=None
     seen=set()
     guards=None
@@ -147,7 +147,10 @@ def recover_turn(path,session,state,visible):
         for line in f:
             if not line.endswith(b'\n'):return
             data=json.loads(line)
-            if previous is None and not same_match(data,session):return
+            if previous is None:
+                if local_seed is not None:
+                    if data.get('multiplayer') or data.get('network') or data.get('seed')!=local_seed:return
+                elif not same_match(data,session):return
             if 'guards' in data:
                 if guards is None:guards={}
                 for node,bands in data['guards'].items():
@@ -158,6 +161,7 @@ def recover_turn(path,session,state,visible):
             seen.update(previous['new'])
     if not previous or previous['day']>state['day'] or not seen<=visible:return
     if any(previous[key]!=state[key] for key in ('w','h')):return
+    if local_seed is not None and (seen!=visible or any(previous.get(k)!=v for k,v in state.items())):return
     saved={key:previous[key] for key in state}
     saved['banks']=previous.get('banks',{})
     return saved,seen,guards
