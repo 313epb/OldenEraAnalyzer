@@ -185,26 +185,47 @@ class Map(tk.Canvas):
         sid,title=hits[0]
         effect=artifact_effect(sid)
         if effect:title+='\n'+effect
+        prize=self.prizes.get(ids[0]) if ids else None
+        if category(sid) in ('Нычка','Банк','Трофеи'):
+            self.site_tip(x,y,sid,title,prize)
+            return
         self.pointer=self.icons.get(sid,48,'tooltip')
         if self.pointer:self.create_image(x+39,y+40,image=self.pointer,tags='tip')
-        prize=self.prizes.get(ids[0]) if ids else None
         self.create_text(x+(68 if self.pointer else 18),y+40,anchor='w',text=title,
-                         width=0 if prize else 245,font=('Segoe UI',10,'bold'),fill=INK,tags='tip')
-        if prize:
-            unit,num,suffix=prize
-            art=self.icons.get(unit,30)
-            start=self.bbox('tip')[2]+8
-            if art:
-                self.create_image(start,y+40,image=art,anchor='w',tags='tip')
-                start+=art.width()+4
-            if num is not None:
-                self.create_text(start,y+40,anchor='w',text=f'×{num}{suffix}',
-                                 font=('Segoe UI',10,'bold'),fill=MINT,tags='tip')
+                         width=245,font=('Segoe UI',10,'bold'),fill=INK,tags='tip')
         l,u,r,b=self.bbox('tip')
         box=self.create_rectangle(l-8,u-5,r+8,b+5,fill='#08121c',outline='#537089',tags='tip')
         self.tag_lower(box)
         self.tag_raise('tip')
         self.move('tip',min(0,self.canvasx(self.winfo_width())-r-12),min(0,self.canvasy(self.winfo_height())-b-10))
+
+    def site_tip(self,x,y,sid,title,prize):
+        # Fixed slots keep the frame and icons stable across scouting states.
+        w,h=min(380,self.winfo_width()-8),56
+        left,top=self.canvasx(4),self.canvasy(4)
+        l=max(left,min(x+12,left+self.winfo_width()-w-8))
+        t=max(top,min(y+12,top+self.winfo_height()-h-8))
+        cy=t+h/2
+        self.create_rectangle(l,t,l+w,t+h,fill='#08121c',outline='#537089',tags='tip')
+        self.pointer=self.icons.get(sid,40,'tooltip')
+        if self.pointer:self.create_image(l+28,cy,image=self.pointer,tags='tip')
+        edge=l+w-10
+        if prize:
+            unit,num,suffix=prize
+            art=self.icons.get(unit,36)
+            edge=l+w-92
+            if num is not None:
+                count=self.create_text(l+w-9,cy,anchor='e',text=f'×{num}{suffix}',
+                                       font=('Segoe UI',-13,'bold'),fill=MINT,tags='tip')
+                edge=min(edge,self.bbox(count)[0]-44)
+            if art:self.create_image(edge+22,cy,image=art,tags='tip')
+        label=self.create_text(l+56,cy,anchor='w',text=title,font=('Segoe UI',-13,'bold'),fill=INK,tags='tip')
+        for size in (12,11):
+            if self.bbox(label)[2]<=edge:break
+            self.itemconfigure(label,font=('Segoe UI',-size,'bold'))
+        while title and self.bbox(label)[2]>edge:
+            title=title[:-1]
+            self.itemconfigure(label,text=title+'…')
 
     def guard_tip(self,x,y,guard):
         units=guard['units']
