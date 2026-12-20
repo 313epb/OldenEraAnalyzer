@@ -295,7 +295,7 @@ showLastDayMode: False
             spec.loader.exec_module(recorder)
             recorder.root=Path(tmp)
             recorder.find=delayed_log
-            recorder.tactics_view=lambda:71
+            recorder.tactics_view=Mock(side_effect=[None,71])
             recorder.pool=lambda view:1
             recorder.q=lambda address:0
             recorder.EndSignal=Mock()
@@ -307,6 +307,7 @@ showLastDayMode: False
             self.assertEqual(tracker.tick.call_args_list[0],unittest.mock.call(0,0))
             self.assertEqual(tracker.b,51)
             positions.tactics_battle.assert_called_with(71)
+            self.assertEqual(recorder.tactics_view.call_count,2)
 
     def test_multiple_log_updates_keep_same_session(self):
         spec=importlib.util.spec_from_file_location('capture_test',Path(__file__).with_name('direct.py'))

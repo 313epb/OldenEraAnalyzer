@@ -39,6 +39,7 @@ def mini_class_name(class_name=b"BhBattleLogMini"):
   if pos>=0:return m+offset+pos+1
  raise RuntimeError('Battle log class missing from game metadata')
 def battle_priority(size,preferred):
+ if preferred==16<<20 and abs(size-preferred)<=65536:return 0
  if preferred==48<<20:
   # Unity can allocate the mini log in either a scene block or a managed pool.
   if abs(size-(48<<20))<=1<<20:return 0

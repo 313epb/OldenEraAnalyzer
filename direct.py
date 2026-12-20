@@ -50,6 +50,14 @@ def tactics_view(quick=False):
   return
 
 def prepare_tactics(result):
+ # Activation can precede construction of the panel. Retry without delaying the log.
+ for delay in (0,.12,.35):
+  if delay:time.sleep(delay)
+  try:panel=tactics_view(quick=True)
+  except (OSError,ValueError,RuntimeError):continue
+  if panel:
+   result.append(panel)
+   return
  try:result.append(tactics_view())
  except (OSError,ValueError,RuntimeError):return
 
