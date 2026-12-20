@@ -38,15 +38,24 @@ def mini_class_name(class_name=b"BhBattleLogMini"):
   pos=data.find(b'\0'+class_name+b'\0')
   if pos>=0:return m+offset+pos+1
  raise RuntimeError('Battle log class missing from game metadata')
-def battle_refs(target,limit=0,preferred=None):
+def battle_priority(size,preferred):
+ if preferred==48<<20:
+  # Unity can allocate the mini log in either a scene block or a managed pool.
+  if abs(size-(48<<20))<=1<<20:return 0
+  if abs(size-(16<<20))<=65536:return 1
+  return 2+abs(size-preferred)
+ return abs(size-preferred)
+
+def battle_refs(target,limit=0,preferred=None,quick=False):
  pat=struct.pack('<Q',target)
  blocks=regions()
  if preferred:
-  blocks=sorted((r for r in blocks if r[2:]==(0x20000,4)),key=lambda r:abs(r[1]-preferred))
+  blocks=sorted((r for r in blocks if r[2:]==(0x20000,4)),key=lambda r:battle_priority(r[1],preferred))
  for addr,size,kind,prot in blocks:
   if kind!=0x20000 or prot!=4 or (limit and size>limit):continue
-  for off in range(0,size,4194304):
-   data=read(addr+off,min(4194304,size-off))
+  if quick and battle_priority(size,preferred)>1:break
+  for off in range(0,size,1048576):
+   data=read(addr+off,min(1048576,size-off))
    pos=data.find(pat)
    while pos>=0:
     if pos%8==0:yield addr+off+pos
