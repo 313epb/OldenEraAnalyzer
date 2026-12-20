@@ -147,7 +147,7 @@ showLastDayMode: False
 
 class NetworkRecoveryTest(unittest.TestCase):
     def test_retry_after_temporary_failure(self):
-        import analyzer
+        import logger
         app=Mock()
         s=app.monitor.session
         s.side=0
@@ -163,11 +163,11 @@ class NetworkRecoveryTest(unittest.TestCase):
         app.scouting.paths=[]
         app.scouting.library.root.glob.return_value=[]
         s.save_points.return_value=None
-        with patch.object(analyzer.time,'monotonic',side_effect=[100,109]):
-            analyzer.App.adventure_tick(app)
+        with patch.object(logger.time,'monotonic',side_effect=[100,109]):
+            logger.App.adventure_tick(app)
             self.assertTrue(app.points_only)
             app.launch_capture.assert_not_called()
-            analyzer.App.adventure_tick(app)
+            logger.App.adventure_tick(app)
             app.launch_capture.assert_called_once()
             self.assertFalse(app.points_only)
 

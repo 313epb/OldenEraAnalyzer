@@ -5,7 +5,7 @@
 !/.github/workflows/release.yml
 !/README.md
 !/requirements.txt
-!/Analyzer.cmd
+!/Logger.cmd
 !/Publish.cmd
 !/WatchPublish.cmd
 !/StopPublish.cmd
@@ -18,7 +18,7 @@
 !/icons/**/*.png
 !/action_view.py
 !/adventure.py
-!/analyzer.py
+!/logger.py
 !/artifact_effects.py
 !/battle_stats.py
 !/campaigns.py
@@ -47,7 +47,7 @@
 !/terrain.py
 !/transfer.py
 !/target_window.py
-!/Analyzer.ico
+!/Logger.ico
 !/Launcher.cs
 !/app_paths.py
 !/docs/

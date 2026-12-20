@@ -11,7 +11,17 @@ internal static class Launcher {
         bool test = args.Length == 1 && args[0] == "--smoke-test";
         try {
             string home = test ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "test-home") :
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OldenEraAnalyzer");
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OldenEraLogger");
+            // Preserve recordings and settings from installations made before the rename.
+            string data = home;
+            if (!test) {
+                string legacy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OldenEraAnalyzer");
+                if (Directory.Exists(legacy) && !Directory.Exists(home)) {
+                    try { Directory.Move(legacy, home); }
+                    catch (IOException) { home = data = legacy; }
+                    catch (UnauthorizedAccessException) { home = data = legacy; }
+                }
+            }
             Directory.CreateDirectory(home);
             var assembly = Assembly.GetExecutingAssembly();
             string version;
@@ -30,13 +40,13 @@ internal static class Launcher {
                 }
             }
             var start = new ProcessStartInfo(Path.Combine(dest, "runtime", "python.exe"),
-                "-B analyzer.py" + (test ? " --smoke-test" : ""));
+                "-B logger.py" + (test ? " --smoke-test" : ""));
             start.UseShellExecute = false;
             start.CreateNoWindow = true;
             start.WorkingDirectory = dest;
             start.EnvironmentVariables["TCL_LIBRARY"] = "runtime/tcl/tcl8.6";
             start.EnvironmentVariables["TK_LIBRARY"] = "runtime/tcl/tk8.6";
-            start.EnvironmentVariables["OE_DATA_DIR"] = home;
+            start.EnvironmentVariables["OE_DATA_DIR"] = data;
             if (!test) start.EnvironmentVariables["OE_LAUNCHER"] = assembly.Location;
             start.RedirectStandardError = true;
             using (var app = Process.Start(start)) {

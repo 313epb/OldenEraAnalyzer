@@ -1,4 +1,4 @@
-"""Archive index for local recordings. Trash only affects the analyzer."""
+"""Archive index for local recordings. Trash only affects the logger."""
 import json
 from datetime import datetime
 from factions import faction,hero_faction

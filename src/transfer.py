@@ -1,4 +1,4 @@
-"""Portable archive of one analyzer game."""
+"""Portable archive of one logger game."""
 import filecmp
 import json
 import re

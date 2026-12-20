@@ -3,10 +3,10 @@ from pathlib import Path
 import os, shutil, subprocess, sys
 from build_portable import ROOT, MODULES, fingerprint
 
-REMOTE = 'https://github.com/313epb/OldenEraAnalyzer.git'
+REMOTE = 'https://github.com/313epb/OldenEraLogger.git'
 FILES = {m+'.py' for m in MODULES} | {
-    '.gitignore','.github/workflows/release.yml','README.md','Analyzer.ico','Launcher.cs',
-    'docs/adventure.png','docs/battle.png','requirements.txt','Analyzer.cmd',
+    '.gitignore','.github/workflows/release.yml','README.md','Logger.ico','Launcher.cs',
+    'docs/adventure.png','docs/battle.png','requirements.txt','Logger.cmd',
     'Publish.cmd','WatchPublish.cmd','StopPublish.cmd','build_portable.py',
     'publish_github.py','watch_publish.py','test_capture.py','test_journal.py','test_updater.py'
 }
@@ -49,7 +49,7 @@ def publish():
         raise SystemExit('Resolve local/remote commit differences before auto-publishing')
     if changes()!=names or git('diff','--binary','HEAD')!=before or version!=fingerprint():
         raise SystemExit('Files changed during verification')
-    git('commit','--only','-m','Update OldenEraAnalyzer '+version[:12],'--',*names)
+    git('commit','--only','-m','Update OldenEraLogger '+version[:12],'--',*names)
     print(git(*auth,'push','origin','HEAD:main'))
 
 if __name__=='__main__':publish()

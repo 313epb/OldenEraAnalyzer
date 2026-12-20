@@ -1279,7 +1279,7 @@ class App:
 
 if __name__=='__main__':
     root=tk.Tk()
-    root.iconbitmap(default=str(APP/'Analyzer.ico'))
+    root.iconbitmap(default=str(APP/'Logger.ico'))
     if '--smoke-test' in sys.argv:
         root.withdraw()
         app=App(root)
