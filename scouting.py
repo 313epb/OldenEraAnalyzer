@@ -464,7 +464,7 @@ class Scouting:
         self.important_grid=framed(nav)
         grid=tk.Frame(self.important_grid,bg=PANEL)
         grid.pack(fill='x',padx=6,pady=6)
-        tree=self.important_list=ttk.Treeview(grid,show='tree',columns=('coords',),
+        tree=self.important_list=ttk.Treeview(grid,show='tree',
             height=5,selectmode='browse',style='Important.Treeview',cursor='hand2')
         def fit_lists(event):
             rows=max(3,min(5,(event.height-340)//68))
@@ -472,8 +472,7 @@ class Scouting:
                 tree.configure(height=rows)
                 self.list.configure(height=rows)
         right.bind('<Configure>',fit_lists,add='+')
-        tree.column('#0',width=188,minwidth=100)
-        tree.column('coords',width=68,stretch=False,anchor='e')
+        tree.column('#0',width=256,minwidth=100,stretch=True)
         bar=ttk.Scrollbar(grid,command=tree.yview)
         bar.pack(side='right',fill='y')
         self.important_tip=None
@@ -1067,8 +1066,7 @@ class Scouting:
             enabled=kind in self.legend_targets
             b.config(state='normal' if enabled else 'disabled',cursor='hand2' if enabled else '')
         groups=important_objects(standing,self.bank_sizes if standing else {})
-        width=self.records[0]['w'] if self.records else 1
-        key=self.path,width,groups
+        key=self.path,groups
         if key==self.important_key:return
         self.hide_important_tip()
         self.important_key=key
@@ -1086,12 +1084,11 @@ class Scouting:
             ids=self.important_groups[i]
             ids.clear()
             for target,level in entries:
-                node,sid=target
+                _,sid=target
                 title=caption(sid)
                 if level:title+=f' ({level})'
                 icon=self.icons.get(sid,22,'tile',FRAMES[category(sid)][0])
-                item=tree.insert('','end',text=title,image=icon or '',
-                    values=(f'{node%width}, {node//width}',))
+                item=tree.insert('','end',text=title,image=icon or '')
                 ids.append(item)
                 self.important_rows[item]=target
                 if target==previous:
