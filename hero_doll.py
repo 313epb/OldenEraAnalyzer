@@ -24,9 +24,10 @@ LAYOUT=[
 
 def item_name(sid):
     names=labels()
-    if sid.startswith('magic_scroll_artifact_'):
-        magic=sid[len('magic_scroll_artifact_'):]
-        return 'Свиток · '+names.get(magic,names.get(magic+'_name',magic))
+    if sid.startswith(('magic_scroll_artifact_','enchanted_magic_scroll_artifact_')):
+        magic=sid.split('magic_scroll_artifact_',1)[1]
+        prefix='Зачарованный свиток' if sid.startswith('enchanted_') else 'Свиток'
+        return prefix+' · '+names.get(magic,names.get(magic+'_name',magic))
     return names.get(sid+'_name',names.get(sid,sid))
 
 
@@ -164,6 +165,69 @@ def panel_position(root,height,book=False):
     return f'+{x}+{max(0,min(y,root.winfo_screenheight()-height-56))}'
 
 
+class EffectTip:
+    """One popup per view, with lazy detail lookup and no focus transfer."""
+    def __init__(self,widget,lookup):
+        self.widget=widget
+        self.key=self.popup=self.timer=None
+        def motion(e):
+            key=lookup(e)
+            if self.key==key:return
+            self.hide()
+            if key:
+                self.key=key
+                self.timer=widget.after(140,self.show)
+        widget.bind('<Motion>',motion,add='+')
+        for event in ('<Leave>','<Unmap>','<Destroy>','<ButtonPress>','<MouseWheel>','<Configure>'):
+            widget.bind(event,self.hide,add='+')
+
+    def hide(self,event=None):
+        self.key=None
+        if self.timer:self.widget.after_cancel(self.timer)
+        self.timer=None
+        if self.popup:self.popup.destroy()
+        self.popup=None
+
+    def show(self):
+        from artifact_effects import effect_details
+        self.timer=None
+        if not self.key:return
+        kind,sid,level,title=self.key
+        body,meta=effect_details(kind,sid,level)
+        w=self.widget
+        pop=self.popup=tk.Toplevel(w,bg=BASE)
+        pop.withdraw()
+        pop.overrideredirect(True)
+        pop.transient(w.winfo_toplevel())
+        rim=framed(pop)
+        rim.pack()
+        if level and (kind!='item' or level>1):title+=f'  ·  Ур. {level}'
+        for value,color,bold in ((title,GOLD,True),(body or 'Описание недоступно',INK,False),(meta,TEAL,False)):
+            if value:
+                tk.Label(rim,text=value,bg=BASE,fg=color,font=('Segoe UI',10,'bold' if bold else 'normal'),
+                         wraplength=304,justify='left').pack(anchor='w',padx=13,pady=(10 if bold else 3,0))
+        tk.Frame(rim,bg=BASE,height=10).pack()
+        pop.update_idletasks()
+        if self.popup is not pop:return
+        width,height=pop.winfo_reqwidth(),pop.winfo_reqheight()
+        x,y=w.winfo_pointerxy()
+        sw,sh=w.winfo_screenwidth(),w.winfo_screenheight()
+        x=x+16 if x+width+22<=sw else x-width-16
+        y=y+18 if y+height+24<=sh else y-height-12
+        pop.geometry(f'+{max(0,x)}+{max(0,y)}')
+        pop.deiconify()
+        pop.lift()
+
+
+def row_tips(tree,bar):
+    tree.effects={}
+    tree.tip=EffectTip(tree,lambda e:tree.effects.get(tree.identify_row(e.y)))
+    def scroll(a,b):
+        tree.tip.hide()
+        bar.set(a,b)
+    tree.configure(yscrollcommand=scroll)
+
+
 class Laws:
     def __init__(self,parent,make_button):
         self.window=self.data=None
@@ -196,7 +260,7 @@ class Laws:
         tree.column('level',width=70,anchor='center',stretch=False)
         bar=ttk.Scrollbar(rim,command=tree.yview)
         bar.pack(side='right',fill='y',padx=(0,6),pady=6)
-        tree.config(yscrollcommand=bar.set)
+        row_tips(tree,bar)
         tree.pack(fill='both',expand=True,padx=6,pady=6)
         self.render()
 
@@ -208,12 +272,16 @@ class Laws:
         elif self.window:self.render()
 
     def render(self):
+        self.tree.tip.hide()
+        self.tree.effects.clear()
         levels=self.data['levels']
         self.title.config(text=f"Законы  ·  {len(levels)}     Потрачено очков  ·  {self.data['spent']}")
         self.tree.delete(*self.tree.get_children())
         if not levels:self.tree.insert('','end',text='  Законы пока не приняты')
         for sid,level in levels.items():
-            self.tree.insert('','end',text='  '+labels().get(sid+'_name',sid),values=(f'Ур. {level}',))
+            title=labels().get(sid+'_name',sid)
+            item=self.tree.insert('','end',text='  '+title,values=(f'Ур. {level}',))
+            self.tree.effects[item]=('law',sid,level,title)
 
 
 class SpellBook:
@@ -257,7 +325,7 @@ class SpellBook:
                 tree.column('#0',width=225,minwidth=130)
                 tree.column('level',width=68,stretch=False,anchor='center')
                 bar=ttk.Scrollbar(frame,command=tree.yview)
-                tree.configure(yscrollcommand=bar.set)
+                row_tips(tree,bar)
                 bar.pack(side='right',fill='y')
                 tree.pack(fill='both',expand=True)
                 self.rows.append(tree)
@@ -275,14 +343,18 @@ class SpellBook:
         def title(k):
             key='neutral_1_magic_change_use_necromancy' if k=='change_use_necromancy' else k
             return names.get(key+'_name',names.get(key,k))
+        levels={sid:level for sid,level,_ in hero.get('spells') or []}
         for i,page in enumerate(book_pages(hero)):
             tree=self.rows[i]
+            tree.tip.hide()
+            tree.effects.clear()
             tree.delete(*tree.get_children())
             known=full if i else 'world_spells' in hero
             self.tabs.tab(i,text=('Походные','Боевые')[i]+(f'  {len(page)}' if known else ''))
             if not page:tree.insert('','end',text='Нет заклинаний' if known else 'Нет данных в записи')
             for k in sorted(page,key=title):
-                tree.insert('','end',text='  '+title(k),image=self.icons.get(k,22) or '',values=(page[k],))
+                item=tree.insert('','end',text='  '+title(k),image=self.icons.get(k,22) or '',values=(page[k],))
+                tree.effects[item]=('spell',k,levels.get(k),title(k))
 
 
 class Doll:
@@ -292,16 +364,27 @@ class Doll:
         self.parent=parent
         self.icons=icons
         self.stats=None
-        self.key=self.timer=self.win=None
+        self.key=self.timer=self.win=self.leave_timer=None
         self.generation=0
 
     def bind(self,widget,lookup):
         for event in ('<Enter>','<Motion>'):
             widget.bind(event,lambda e:self.motion(e,lookup(e)),add='+')
-        for event in ('<Leave>','<ButtonPress>','<Unmap>'):
+        widget.bind('<Leave>',self.leave,add='+')
+        for event in ('<ButtonPress>','<Unmap>'):
             widget.bind(event,lambda e:self.hide(),add='+')
 
+    def cancel_leave(self,event=None):
+        if self.leave_timer:self.parent.after_cancel(self.leave_timer)
+        self.leave_timer=None
+
+    def leave(self,event):
+        self.cancel_leave()
+        if not self.win:return self.hide()
+        self.leave_timer=self.parent.after(240,self.hide)
+
     def hide(self):
+        self.cancel_leave()
         self.generation+=1
         self.key=None
         if self.timer:self.parent.after_cancel(self.timer)
@@ -310,6 +393,7 @@ class Doll:
         self.win=None
 
     def motion(self,event,data):
+        self.cancel_leave()
         if not data:
             self.hide()
             return
@@ -415,6 +499,14 @@ class Doll:
                 c.bind('<MouseWheel>',lambda e:c.yview_scroll(-3 if e.delta>0 else 3,'units'))
             else:c.yview_moveto(1)
         c.pack(padx=6,pady=6)
+        if not self.pinned:
+            c.bind('<Enter>',self.cancel_leave,add='+')
+            c.bind('<Leave>',self.leave,add='+')
+        slots=[]
+        def artifact_at(e):
+            y=c.canvasy(e.y)
+            return next((data for l,t,r,b,data in slots if l<=e.x<=r and t<=y<=b),None)
+        c.tip=EffectTip(c,artifact_at)
         def full_name(event,value):
             c.delete('full_name')
             item=c.create_text(0,0,text=value,font=('Segoe UI',-12),width=width-24,anchor='nw',fill=INK,tags='full_name')
@@ -425,11 +517,11 @@ class Doll:
             l,t,r,b=c.bbox(item)
             box=c.create_rectangle(l-4,t-3,r+4,b+3,fill=BASE,outline=GOLD,tags='full_name')
             c.tag_lower(box,item)
-        def text(x,y,value,color=DIM,size=12,anchor='center',bold=False,limit=None):
+        def text(x,y,value,color=DIM,size=12,anchor='center',bold=False,limit=None,expand=True):
             font=('Segoe UI',-size,'bold' if bold else 'normal')
             item=c.create_text(x,y,text=value,anchor=anchor,fill=color,font=font)
             if limit and c.bbox(item)[2]>limit:
-                if self.pinned:
+                if self.pinned and expand:
                     c.tag_bind(item,'<Enter>',lambda e:full_name(e,str(value)))
                     c.tag_bind(item,'<Leave>',lambda e:c.delete('full_name'))
                 title=str(value)
@@ -449,25 +541,22 @@ class Doll:
         shown=0
         for index,x,y,caption in LAYOUT:
             item=gear[index] if gear else None
-            first=c.create_rectangle(x-17,y-17,x+17,y+17,fill='#1d3043',outline=GOLD if item else '#3a5064')
+            c.create_rectangle(x-17,y-17,x+17,y+17,fill='#1d3043',outline=GOLD if item else '#3a5064')
             if item:
                 code,level=item
-                icon=self.icons.get(code,31) or self.icons.get(code.removeprefix('magic_scroll_artifact_'),30)
+                icon=self.icons.get(code,31) or self.icons.get(code.split('magic_scroll_artifact_',1)[-1],30)
                 if icon:c.create_image(x,y,image=icon)
                 else:text(x,y,'◆',GOLD,14)
                 if level>1:
                     c.create_oval(x+3,y+3,x+19,y+19,fill=BASE,outline=GOLD)
                     text(x+11,y+11,str(level),GOLD,11,bold=True)
                 row=319+step*shown
-                text(10,row,item_name(code),INK,12,'w',limit=259)
+                title=item_name(code)
+                text(10,row,title,INK,12,'w',limit=259,expand=False)
+                data=('item',code,level,title)
+                slots.extend([(x-17,y-17,x+19,y+19,data),(8,row-8,259,row+7,data)])
                 shown+=1
             else:text(x,y,'·' if gear else '?','#66829a',13)
-            if self.pinned and item:
-                title=item_name(code)
-                for part in c.find_overlapping(x-16,y-16,x+16,y+16):
-                    if part>=first:
-                        c.tag_bind(part,'<Enter>',lambda e,s=title:full_name(e,s))
-                        c.tag_bind(part,'<Leave>',lambda e:c.delete('full_name'))
         if not shown:text(132,318,'Нет надетых артефактов' if gear else 'Нет данных для этого момента',DIM)
         c.create_rectangle(264,0,width,height,fill='#142436',outline='#354e64')
         stats=self.stats or {}

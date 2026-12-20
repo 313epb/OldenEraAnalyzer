@@ -420,6 +420,50 @@ class ImportantObjectsTests(unittest.TestCase):
                                  (((1,'a'),None),((5,'a'),None))))
 
 class CompactLogsTests(unittest.TestCase):
+    def test_v1_frozen_import_and_replay(self):
+        # Independent of the current writers. Do not regenerate when the encoders change.
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from zipfile import ZipFile
+        from transfer import import_game
+        from replay import position_records
+        scout='scouting/20261220-110000.jsonl'
+        fight='Battles/Direct-20261220-110100/'
+        files={
+            scout:('{"day":1,"title":"JC","seed":"123","time":1,"active":"1","w":20,"h":10,"new_zone":true,'
+                   '"battle":false,"res":{},"_z1":"eAGrVspILcpPLVayqlYyBBF5+SmpSlaGBjpKuQVKVkYGtbU6SlX5eanxRaV5QFXRQBmj2FoA31ERDg=="}\n'
+                   '{"day":1,"time":2,"move":["1",11,15]}\n'),
+            fight+'session.json':'{"title":"JC","seed":"123","day":1}',
+            fight+'positions.jsonl':('{"units":[{"uid":42,"count":20}],"time":"t"}\n'
+                                     '{"frame_step":1,"unit_changes":{"0":{"count":17}},"time":"u"}\n')}
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            path=root/'fixture.zip'
+            with ZipFile(path,'w') as archive:
+                archive.writestr('game.json',json.dumps(dict(game=['JC','123'],version=1,files=list(files))))
+                for key,value in files.items():archive.writestr(key,value)
+            for count in (3,0):
+                self.assertEqual(import_game(path,root/'scouting',root/'Battles'),(('JC','123'),count))
+            a,b=(root/scout).read_bytes().splitlines()
+            first=decode(json.loads(a))
+            self.assertEqual(first['zone'],[10,11])
+            self.assertEqual(decode(json.loads(b),first)['heroes']['1'],dict(node=11,mp=15))
+            frames=list(position_records((root/(fight+'positions.jsonl')).read_bytes().splitlines()))
+            self.assertEqual([f['units'][0]['count'] for f in frames],[20,17])
+
+    def test_effects_use_recorded_level(self):
+        from unittest.mock import patch
+        import artifact_effects as effects
+        with patch.object(effects,'definitions',return_value={
+                'law':dict(desc='d',parametersPerLevel=[{},dict(bonuses=[dict(parameters=['gold',500])])]),
+                'magic':dict(description=['a','b'],manaCost=[12,9])}),patch.object(
+                effects,'labels',return_value={'d':'<b>+{0}</b> золота','b':'Лечение'}):
+            self.assertEqual(effects.law_effect('law',2),'+500 золота')
+            text,meta=effects.spell_effect('magic',2)
+            self.assertEqual(text,'Лечение')
+            self.assertIn('9',meta)
+
+
     def test_map_surface_hit_area_and_label(self):
         import tkinter as tk
         from scout_map import MapSurface
