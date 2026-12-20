@@ -7,7 +7,7 @@ from tkinter import ttk
 from tkinter.font import Font
 from replay import labels
 from artifact_effects import artifact_effect
-from scout_journal import decode,apply_guards
+from scout_journal import decode,apply_guards,unpack_payload
 
 ROOT=DATA/'outputs'/'scouting'
 RES=dict(gold='Золото',wood='Дерево',ore='Руда',mercury='Ртуть',
@@ -707,7 +707,7 @@ class Scouting:
             f.seek(self.offset)
             for raw in f:
                 if not raw.endswith(b'\n'):break
-                data=json.loads(raw)
+                data=unpack_payload(json.loads(raw))
                 if 'guards' in data:
                     if self.recorded_guards is None:self.recorded_guards=[]
                     apply_guards(self.recorded_guards,self.active_guards,data)
@@ -728,7 +728,7 @@ class Scouting:
         self.zone=set(self.records[0]['zone'])
         mapstamp=self.atlas_stamp(path)
         if not same or mapstamp!=self.mapstamp:
-            atlas=json.loads(path.with_suffix('.map.json').read_bytes()) if mapstamp else {}
+            atlas=unpack_payload(json.loads(path.with_suffix('.map.json').read_bytes())) if mapstamp else {}
             self.objects=atlas.get('objects',[])
             self.visits=atlas.get('visits')
             self.stock=atlas.get('stock',{})

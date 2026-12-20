@@ -1,7 +1,7 @@
 from battle_stats import details,hero_state,text
 from moves import board,options
 from damage import predict,write_table
-from replay import pack_position,POSITION_INTERVAL
+from replay import position_line
 """Read tactical placement and live hexes for the current Olden Era build."""
 import json,struct,datetime,time
 from oe_log import q,read,name
@@ -57,7 +57,8 @@ def snapshot(b,own=None):
   data=q(t+168)
   hp=uint(data+64)
   full=uint(data+52)
-  units.append(dict(**details(t),basic_attack=text(q(q(q(q(t+64)+40)+72)+48)),uid=uint(t+52),side=sides.index(q(t+56)) if q(t+56) in sides else None,
+  side=q(t+56)
+  units.append(dict(**details(t),basic_attack=text(q(q(q(q(t+64)+40)+72)+48)),uid=uint(t+52),side=sides.index(side) if side in sides else None,
                     unit=code,full_stacks=full,temp_full_stacks=uint(data+68),top_hp=hp,transfer_count=uint(tr+24) if kind(tr)=='TransferUnit' else None,
                     placement=start.get(t),cell=cell(q(q(t+24)+16))))
  queue=q(b+192)
@@ -76,6 +77,8 @@ class Tracker:
   self.gear=None
   self.effects=[]
   self.shackled=set()
+  from cast_sync import CastLog
+  self.casts=CastLog(folder)
  def tick(self,view,seq=0):
   try:
    if not self.b:self.b=battle(view)
@@ -83,11 +86,17 @@ class Tracker:
    if not getattr(self,'field_saved',False):
     tiles=array(q(q(self.b+120)+24))
     if tiles:
-     field={key:[cell(x) for x in tiles if read(x+offset,1)==bytes([1])] for key,offset in [('blockedByMap',56),('blockedFromAll',57)]}
+     field={'blockedByMap':[],'blockedFromAll':[]}
+     for tile in tiles:
+      wall,void=read(tile+56,2)
+      if wall==1 or void==1:
+       point=cell(tile)
+       if wall==1:field['blockedByMap'].append(point)
+       if void==1:field['blockedFromAll'].append(point)
      from fairplay import require_play
      require_play(self.world)
-     self.field_saved=True
      (self.path.parent/'field.json').write_text(json.dumps(field))
+     self.field_saved=True
    own=(self.session_info or {}).get('battle_side')
    frame=snapshot(self.b,own)
    hero=(frame['heroes'] or [None])[0]
@@ -106,11 +115,12 @@ class Tracker:
    if frame!=self.prev:
     from fairplay import require_play
     require_play(self.world)
-    data=pack_position(frame,self.prev,self.frame_step)
     stamp=datetime.datetime.now().isoformat(timespec='milliseconds')
+    line,next_step=position_line(frame,self.prev,self.frame_step,seq,stamp,getattr(self,'field_saved',False))
     with self.path.open('a',encoding='utf8',newline='\n') as f:
-     f.write(json.dumps(dict(after_event=seq,time=stamp,**data),separators=(',',':'))+'\n')
-    self.frame_step=(data.get('frame_step',0)+1)%POSITION_INTERVAL
+     f.write(line)
+    self.frame_step=next_step
+    self.casts.frame(frame,seq,stamp)
     if (not self.prev or frame['active']!=self.prev['active']
         or frame['predictions']!=self.prev['predictions']
         or any(u.get('shackled') for u in frame['units']+self.prev['units'])):

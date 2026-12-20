@@ -26,8 +26,11 @@ def details(t):
               tier_bonus=round(struct.unpack('<f',read(q(t+88)+256,4))[0],6))
  stats.update(in_all=round(incoming,6),out_all=round(outgoing,6))
  abilities=[]
- for a in array(q(q(t+152)+120)):
+ configs=array(q(q(t+152)+120))
+ indices={}
+ for a in configs:
   if kind(a)=='AbilityLogicConfig':
+   indices.setdefault(a,[]).append(len(abilities))
    rank,cd,charges,energy=ints(a+24,4)
    abilities.append(dict(rank=rank,base_cd=cd,charges=charges,energy_level=energy))
  d=q(q(t+64)+32)
@@ -36,11 +39,11 @@ def details(t):
   if kind(arr)!='ejh[]':continue
   for a in array(arr):
    if kind(a)!='ejh':continue
-   for idx,config in enumerate(array(q(q(t+152)+120))):
-    if config==q(a+72) and idx<len(abilities):
-     abilities[idx]['cooldown_counter']=ints(a+24,1)[0]
-     abilities[idx]['cooldown_turns']=max(0,abilities[idx]['cooldown_counter'])
-     abilities[idx]['state_raw']=ints(a+24,4)+ints(a+112,2)
+   for idx in indices.get(q(a+72),()):
+    raw=ints(a+24,4)+ints(a+112,2)
+    abilities[idx]['cooldown_counter']=raw[0]
+    abilities[idx]['cooldown_turns']=max(0,raw[0])
+    abilities[idx]['state_raw']=raw
  return dict(counter_candidate=ints(q(t+168)+40,1)[0],stats=stats,abilities=abilities,effect_list_sizes=[uint(q(q(t+72)+off)+24) for off in (24,32,48,56)])
 def energy_state(side):
  from positions import uint,kind

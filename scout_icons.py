@@ -138,6 +138,8 @@ class Icons:
         if gone:
             draw.line((4,n-5,n-5,4),fill='#172433',width=7)
             draw.line((4,n-5,n-5,4),fill='#dce6ef',width=3)
-        photo=ImageTk.PhotoImage(base.resize((size,size),Image.Resampling.LANCZOS),master=self.parent)
+        bitmap=base.resize((size,size),Image.Resampling.LANCZOS)
+        photo=ImageTk.PhotoImage(bitmap,master=self.parent)
+        if tile:photo.tile_bitmap=bitmap
         self.cache[key]=photo
         return photo

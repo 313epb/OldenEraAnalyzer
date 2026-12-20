@@ -1,5 +1,6 @@
 """Archive index for local recordings. Trash only affects the logger."""
 import json
+from scout_journal import unpack_payload
 from datetime import datetime
 from factions import faction,hero_faction
 
@@ -27,10 +28,11 @@ class Library:
                     if not line.endswith(b'\n'):break
                     try:r=json.loads(line)
                     except ValueError:break
-                    if 'guards' in r:
+                    if 'guards' in r or ('_z1' in r and 'day' not in r):
                         info['offset']+=len(line)
                         continue
                     if not info['days']:
+                        unpack_payload(r)
                         info['game']=(r['title'],str(r.get('seed') or p.stem))
                         info['time']=datetime.fromtimestamp(r['time']).strftime('%d.%m  %H:%M:%S')
                         info['faction']=faction(r.get('fractionSid'))

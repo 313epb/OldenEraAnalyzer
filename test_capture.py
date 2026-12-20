@@ -5,6 +5,28 @@ from unittest.mock import Mock,patch
 from tempfile import TemporaryDirectory
 
 class CaptureTest(unittest.TestCase):
+    def test_tracker_writes_complete_field_once(self):
+        import json
+        spec=importlib.util.spec_from_file_location('positions_test',Path(__file__).with_name('positions.py'))
+        with TemporaryDirectory() as tmp,patch.dict(sys.modules,oe_log=Mock(),fairplay=Mock(),battle_stats=Mock()):
+            mod=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            tracker=mod.Tracker(Path(tmp))
+            tracker.b=tracker.world=1
+            mod.valid_battle=lambda _:True
+            mod.q=lambda p:p
+            mod.array=lambda p:[100,200,300]
+            mod.cell=lambda p:[p//100,0]
+            mod.read=Mock(side_effect=[bytes([1,0]),bytes([0,0]),bytes([0,1])])
+            mod.snapshot=Mock(side_effect=ValueError)
+            with patch.object(Path,'write_text',autospec=True) as write:
+                tracker.tick(0)
+                tracker.tick(0)
+                write.assert_called_once()
+                self.assertEqual(json.loads(write.call_args.args[1]),
+                                 {'blockedByMap':[[1,0]],'blockedFromAll':[[3,0]]})
+                self.assertEqual(mod.read.call_count,3)
+
     def test_network_identity_never_enables_capture(self):
         from campaigns import Session
         session=Session(Path('19.12.26-log.txt'))

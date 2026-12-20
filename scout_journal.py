@@ -1,6 +1,61 @@
 """Lossless scouting snapshots and independent, time-stamped guard events."""
 import json
 from threading import Lock
+import base64,zlib
+
+
+# Only the bulky payload is compressed. Keep the index readable without
+# inflating frames, and never depend on an unfinished following record.
+MAX_PAYLOAD=8*1024*1024
+def compact_line(row,fields):
+    payload={k:row[k] for k in fields if k in row}
+    if payload:
+        raw=json.dumps(payload,ensure_ascii=False,separators=(',',':')).encode()
+        if 768<=len(raw)<=MAX_PAYLOAD:
+            zipped=base64.b64encode(zlib.compress(raw,1)).decode('ascii')
+            if len(zipped)+16<len(raw):
+                row={k:v for k,v in row.items() if k not in payload}
+                row['_z1']=zipped
+    return json.dumps(row,ensure_ascii=False,separators=(',',':'))+'\n'
+
+
+def unpack_payload(row):
+    if not isinstance(row,dict):raise ValueError('invalid record')
+    if '_z1' not in row:return row
+    try:
+        data=base64.b64decode(row.pop('_z1'),validate=True)
+        stream=zlib.decompressobj()
+        raw=stream.decompress(data,MAX_PAYLOAD+1)
+        if not stream.eof or stream.unused_data or len(raw)>MAX_PAYLOAD:
+            raise ValueError('invalid compressed frame')
+        payload=json.loads(raw)
+    except (zlib.error,TypeError) as error:
+        raise ValueError('corrupt frame') from error
+    if not isinstance(payload,dict) or not payload.keys()<=PAYLOAD_KEYS or payload.keys() & row.keys():
+        raise ValueError('invalid frame fields')
+    row.update(payload)
+    return row
+
+
+SCOUT_FIELDS=('zone_runs','new','new_runs','heroes','changes','guards')
+BATTLE_FIELDS=('heroes','units','unit_changes','options','predictions')
+MAP_FIELDS=('roads','objects','blocked','mirrored','rocks','heights','ramps','guards','stock','visits')
+PAYLOAD_KEYS=frozenset(SCOUT_FIELDS+BATTLE_FIELDS+MAP_FIELDS)
+
+
+def scout_line(row):
+    if 'delta' in row:
+        changes=row.get('changes')
+        if changes and len(changes)==1:
+            key,fields=next(iter(changes.items()))
+            if fields.keys()=={'node','mp'}:
+                row=row.copy()
+                del row['changes'],row['delta']
+                row['move']=[key,fields['node'],fields['mp']]
+                return compact_line(row,())
+        if not changes and len(row.get('new',()))<128:return compact_line(row,())
+    return compact_line(row,SCOUT_FIELDS)
+
 
 
 def pack_cells(cells):
@@ -64,6 +119,10 @@ def encode(row,previous=None):
 
 
 def decode(data,previous=None):
+    if '_z1' in data:unpack_payload(data)
+    if 'move' in data:
+        key,node,mp=data.pop('move')
+        data.update(delta=1,changes={key:dict(node=node,mp=mp)})
     if 'zone_runs' in data:
         data['zone']=unpack_cells(data.pop('zone_runs'))
         if data.pop('new_zone',False):data['new']=data['zone'].copy()
@@ -95,7 +154,7 @@ class Journal:
         self.guards_started=guards is not None
 
     def write(self,data):
-        line=json.dumps(data,ensure_ascii=False,separators=(',',':'))+'\n'
+        line=scout_line(data)
         with self.lock:
             self.out.write(line)
             self.out.flush()
@@ -113,6 +172,7 @@ class Journal:
 
 
 def apply_guards(history,active,event):
+    unpack_payload(event)
     for key,bands in event['guards'].items():
         node=int(key)
         old=active.pop(node,None)
@@ -146,7 +206,7 @@ def recover_turn(path,session,state,visible,*,local_seed=None):
     with path.open('rb') as f:
         for line in f:
             if not line.endswith(b'\n'):return
-            data=json.loads(line)
+            data=unpack_payload(json.loads(line))
             if previous is None:
                 if local_seed is not None:
                     if data.get('multiplayer') or data.get('network') or data.get('seed')!=local_seed:return
@@ -173,7 +233,7 @@ def resume_snapshot(path,seed,state,seen):
     with path.open('rb') as f:
         for line in f:
             if not line.endswith(b'\n'):return False
-            data=json.loads(line)
+            data=unpack_payload(json.loads(line))
             if 'guards' in data:continue
             if previous is None and data.get('seed')!=seed:return False
             previous=decode(data,previous)

@@ -395,6 +395,97 @@ class ImportantObjectsTests(unittest.TestCase):
                                  (((1,'a'),None),((5,'a'),None))))
 
 class CompactLogsTests(unittest.TestCase):
+    def test_map_surface_hit_area_and_label(self):
+        import tkinter as tk
+        from scout_map import MapSurface
+        from scout_icons import Image
+        from types import SimpleNamespace
+        root=tk.Tk()
+        self.addCleanup(root.destroy)
+        root.withdraw()
+        c=tk.Canvas(root)
+        surface=MapSurface(Image.new('RGB',(50,50),'#123456'),0,0)
+        tile=SimpleNamespace(tile_bitmap=Image.new('RGBA',(12,12),'#cc7700'))
+        kind,coords,opts=surface.paint('image',(25,25),{'image':tile})
+        item=c.create_rectangle(*coords,**opts)
+        self.assertIn(item,c.find_overlapping(25,25,25,25))
+        self.assertIsNone(surface.paint('text',(25,25),{'text':'2'}))
+        photo=surface.photo(c)
+        self.assertEqual(photo.get(89,89),(204,119,0))
+
+    def test_compressed_import_resume_and_guard_index(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        from scout_archive import Library
+        from scout_journal import recover_turn
+        from transfer import export_game,import_game
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            path=root/'20261220-110000.jsonl'
+            state=dict(w=50,h=50,day=2,active='1',heroes={'1':dict(node=1,skills=['a']*600)},
+                       res={},battle=False)
+            with path.open('w',encoding='utf8') as out:
+                log=Journal(out)
+                log.write(encode(dict(state,seed=123,title='Test',new=[1],zone=[1],time=1)))
+                log.write(dict(time=2,guards={str(i):{'esquire':'10–19'} for i in range(90)}))
+            lib=Library(root)
+            lib.update([path])
+            self.assertEqual(lib.index[path]['days'],{2})
+            export_game(root/'game.zip',('Test','123'),lib,{})
+            import_game(root/'game.zip',root/'import',root/'battles')
+            saved,seen,guards=recover_turn(root/'import'/path.name,None,state,{1},local_seed=123)
+            self.assertEqual(len(guards),90)
+            self.assertEqual(saved['heroes'],state['heroes'])
+            self.assertEqual(seen,{1})
+
+    def test_large_atlas_roundtrip(self):
+        from scout_journal import compact_line,MAP_FIELDS,unpack_payload
+        atlas=dict(objects=[[n,'jousting_range',None,None] for n in range(250)],
+                   roads=list(range(800)),visits={'1:jousting_range':0},stock={},partial=False)
+        line=compact_line(atlas,MAP_FIELDS)
+        self.assertLess(len(line),len(json.dumps(atlas))//2)
+        self.assertEqual(unpack_payload(json.loads(line)),atlas)
+
+    def test_compressed_snapshots_moves_and_guards(self):
+        from scout_journal import scout_line,unpack_payload
+        first=dict(day=1,time=1,heroes={'7':dict(node=10,mp=20,skills=['example']*450)},
+                   res={},active='7',battle=False,w=20,h=20,new=[10],zone=[10,11])
+        second=dict(first,time=2,heroes={'7':dict(first['heroes']['7'],node=11,mp=19)},new=[11])
+        del second['zone']
+        packed=json.loads(scout_line(encode(first)))
+        self.assertIn('_z1',packed)
+        self.assertEqual(decode(packed),first)
+        move=json.loads(scout_line(encode(second,first)))
+        self.assertEqual(move['move'],['7',11,19])
+        self.assertEqual(decode(move,first),second)
+        guards={'time':3,'guards':{str(k):{'esquire':'10–19'} for k in range(100)}}
+        self.assertEqual(unpack_payload(json.loads(scout_line(guards))),guards)
+
+    def test_compressed_battle_and_damage_fallback(self):
+        import replay
+        frame=dict(units=[dict(uid=i,stats={'hp':10}) for i in range(80)],
+                   options={'uid':1},predictions=[{'target':2}])
+        first,step=replay.position_line(frame,None,0,1,'t',False)
+        self.assertIn('_z1',first)
+        self.assertEqual(list(replay.position_records([first])),[dict(frame,time='t',after_event=1)])
+        complete,_=replay.position_line(frame,None,0,2,'u',True)
+        changed,_=replay.position_line(frame,frame,step,3,'v',True)
+        restored=list(replay.position_records([first,'{"_z1":"?"}',changed,complete]))
+        self.assertEqual(len(restored),2)
+        self.assertNotIn('predictions',restored[-1])
+        self.assertEqual(restored[-1]['units'],frame['units'])
+
+    def test_live_cast_matches_archive(self):
+        from cast_sync import CastLog,synchronize
+        from pathlib import Path
+        log=CastLog(Path('.'))
+        times=['2026-01-01T10:00:00.001','2026-01-01T10:00:01.100']
+        events=[dict(text='Герой применил заклинание «Сон»',seq=2,observed=times[0])]
+        frames=[dict(heroes=[dict(mana=10-i)],units=[],time=t,after_event=i+1) for i,t in enumerate(times)]
+        for f in frames:log.frame(f,f['after_event'],f['time'])
+        for e in events:log.event(e)
+        self.assertEqual(list(log.rows()),list(synchronize(events,frames)))
+
     def test_positions_recover_after_missing_or_partial_line(self):
         from replay import pack_position,position_records,POSITION_INTERVAL
         rows=[]

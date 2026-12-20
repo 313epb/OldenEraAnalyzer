@@ -53,7 +53,6 @@ class EndSignal:
 def record(b=0):
  end=EndSignal()
  from positions import Tracker,battle
- from cast_sync import export
  import os
  from campaigns import Monitor,save_meta
  key=os.environ.get('OE_CAPTURE_KEY')
@@ -89,7 +88,7 @@ def record(b=0):
    require_play(world)
    if end.ended() or (key and (session.read() or {}).get('key')!=key):
     if not info or not info.get('multiplayer'):tracker.tick(view,cursor.seq)
-    if tracker.path.exists():export(folder)
+    if tracker.path.exists():tracker.casts.save()
     print('Battle ended',cursor.seq)
     break
    if not pool(view):
@@ -126,13 +125,14 @@ def record(b=0):
       entry['observed']=datetime.datetime.now().isoformat(timespec='milliseconds')
       require_play(world)
       out.write(json.dumps(entry,ensure_ascii=False,separators=(',',':'))+'\n')
+      tracker.casts.event(entry)
       log.write(entry['text']+'\n')
      log.flush()
      out.flush()
      due=0
    if now>=due:
     tracker.tick(view,cursor.seq)
-    if cursor.seq and tracker.path.exists() and due==0:export(folder)
+    if cursor.seq and tracker.path.exists() and due==0:tracker.casts.save()
     due=now+(.8 if started else .35)
    time.sleep(.10)
 if __name__=='__main__':
