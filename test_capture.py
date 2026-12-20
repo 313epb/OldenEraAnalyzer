@@ -5,6 +5,19 @@ from unittest.mock import Mock,patch
 from tempfile import TemporaryDirectory
 
 class CaptureTest(unittest.TestCase):
+    def test_first_world_search_with_allocator_pages(self):
+        spec=importlib.util.spec_from_file_location('test_adventure',Path(__file__).with_name('adventure.py'))
+        with patch.dict(sys.modules,{'oe_log':Mock(pid=1)}):
+            a=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(a)
+        pool=16 << 20
+        blocks=[(300,256 << 20),(200,pool+8192),(100,pool)]
+        self.assertEqual(sorted(blocks,key=lambda x:(a.heap_priority(x[1]),-x[0])),blocks[1:]+blocks[:1])
+        a.read=Mock(return_value=b'')
+        with patch.object(a.time,'sleep') as pause:
+            list(a.matches(b'12345678',[(i,1 << 20) for i in range(65)],startup=True))
+            pause.assert_called_once_with(0)
+
     def test_tracker_writes_complete_field_once(self):
         import json
         spec=importlib.util.spec_from_file_location('positions_test',Path(__file__).with_name('positions.py'))
