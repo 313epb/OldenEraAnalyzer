@@ -329,21 +329,26 @@ def record_session(resume=None):
     mode='x'
     restored=None
     if owner is not None:
-        from scout_journal import match_path,recover_turn
+        from scout_journal import match_path,recover_turn,DisjointMap
         candidate=match_path(ROOT,s)
         if candidate:
             try:
                 state,mask=snapshot(d)
                 visible={i for i,v in enumerate(mask) if v}
-                restored=recover_turn(candidate,s,state,visible)
+                restored=recover_turn(candidate,s,state,visible,report_disjoint=True)
+                if not restored:raise SystemExit(26)
+            except DisjointMap:
+                # A stale world previously received this match header. Never append to it.
+                if not state['day'] or state['day']!=s.day or game_seed(d)!=seed or not running_world(d):
+                    raise SystemExit(26)
             except (OSError,ValueError,KeyError,IndexError,TypeError,struct.error):
                 raise SystemExit(26)
-            if not restored:raise SystemExit(26)
-            path=candidate
-            mode='a'
-            saved,seen,guards=restored
-            latest[1]=saved['banks']
-            last=saved,mask if visible==seen else None
+            if restored:
+                path=candidate
+                mode='a'
+                saved,seen,guards=restored
+                latest[1]=saved['banks']
+                last=saved,mask if visible==seen else None
     if owner is None and resume and Path(resume).name==resume and resume.endswith('.jsonl'):
         candidate=ROOT/resume
         try:
