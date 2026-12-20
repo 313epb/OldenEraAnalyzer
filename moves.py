@@ -10,6 +10,7 @@ def options(frame,graph):
  movement=profile(a["unit"]).get("movement","ground")
  occupied={tuple(u['cell']) for u in units.values()}
  occupied.update(tuple(e['cell']) for e in frame.get('eggs',[]))
+ occupied.update(tuple(e['cell']) for e in frame.get('objects',[]) if e.get('solid'))
  dist={origin:0}
  todo=deque([origin])
  while todo:

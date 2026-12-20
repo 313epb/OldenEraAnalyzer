@@ -67,6 +67,41 @@ class CaptureTest(unittest.TestCase):
             s.feed('showLastDayMode: False')
             self.assertFalse(s.can_prepare_local())
 
+    def test_summon_enters_real_queue_only_once(self):
+        from replay import mark_summons,initiative_entries
+        u=dict(uid=7,cell=[1,2],placement=None,full_stacks=2,top_hp=7)
+        frames=[dict(units=[]),dict(units=[u]),dict(units=[u],queue=[7,7]),
+                dict(units=[u],active=7,secondary_queue=[7]),dict(units=[u]),
+                dict(units=[dict(u,top_hp=0)],queue=[7])]
+        mark_summons(frames)
+        self.assertEqual([list(initiative_entries(f,{v['uid']:v for v in f['units']})) for f in frames],
+                         [[],[('Призыв',7)],[('Далее',7)],[('Ход',7)],[],[]])
+
+    def test_spell_object_lifetime_and_visibility(self):
+        spec=importlib.util.spec_from_file_location('positions_test',Path(__file__).with_name('positions.py'))
+        with patch.dict(sys.modules,{'oe_log':Mock(),'battle_stats':Mock()}):
+            mod=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            mod.q=lambda p:{132:1,156:11,124:200,216:300,340:400}[p]
+            mod.uint=lambda p:17
+            mod.cell=lambda p:[2,3]
+            mod.items=lambda p:[100]
+            for sid,solid in [('magic_space_trap_jaws_summon_1',False),('magic_primal_wall_of_flame_summon',False),('crystal_crown',True)]:
+                mod.text=lambda p:sid
+                self.assertEqual(mod.spell_object(100,[11,12],None)['solid'],solid)
+                if not solid:self.assertIsNone(mod.spell_object(100,[12,11],0))
+                mod.items=lambda p:[]
+                self.assertIsNone(mod.spell_object(100,[11,12],None))
+                mod.items=lambda p:[100]
+
+    def test_laws_delta(self):
+        from scout_journal import encode,decode
+        first=dict(day=1,w=2,h=2,time=1,heroes={},battle=False,active='0',res={},new=[],laws=dict(levels={},spent=0))
+        second=dict(first,time=2,laws=dict(levels={'fraction_law_demon_2':2},spent=3))
+        changed=decode(encode(second,first),first)
+        self.assertEqual(changed,second)
+        self.assertEqual(decode(encode(dict(second,time=3),second),changed)['laws'],second['laws'])
+
     def test_tracker_writes_complete_field_once(self):
         import json
         spec=importlib.util.spec_from_file_location('positions_test',Path(__file__).with_name('positions.py'))
