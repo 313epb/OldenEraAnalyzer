@@ -655,6 +655,10 @@ class Scouting:
         self.nodes={}
         self.leaves={}
         self.groups=games={}
+        sides=defaultdict(set)
+        for p,game,_,_ in self.catalog:
+            owner=self.library_for(p).index[p]['owner']
+            if type(owner) is int:sides[game].add(owner)
         for p,game,stamp,days in self.catalog:
             if game not in games:
                 title,seed=game[:2]
@@ -663,11 +667,17 @@ class Scouting:
                 entries=[(d,m) for d,m in getattr(self,'entries',[]) if (d.parent==DATA/'Imports'/'Battles')==(library is self.imports)]
                 faction,hero=library.game_info(game[:2],entries)
                 heading=archive_heading(title,faction,hero,labels())
+                if len(sides[game])>1:heading=f'{title} · Игроков {len(sides[game])}'
                 g=tree.insert('','end',image=self.emblems.get(faction) or '',text=' '+heading,open=True,tags=('game',))
                 games[game]=g
                 self.nodes[g]=[]
             group=games[game]
             title=stamp+' · '+game[1][-5:]+('  ✓' if p.stem.endswith('checked') else '')
+            if len(sides[game])>1:
+                info=self.library_for(p).index[p]
+                fac=info['faction']
+                player=labels().get(fac+'_name',fac) if fac else labels().get(info['hero'],'Игрок')
+                title=f'{player} · {stamp}'
             row=tree.insert(group,'end',text=title,open=True,tags=('run',))
             self.nodes[row]=[]
             for n in days:

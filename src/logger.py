@@ -83,7 +83,8 @@ class App:
             btn.config(padx=4,pady=5)
             btn.pack(side='left',expand=True,fill='x',padx=1)
             self.sources.append(btn)
-        self.compare=button(side,'',self.compare_side,BLUE)
+        self.compare=line(side)
+        self.player_buttons={}
         self.day_battles={}
         self.last_battle={}
         self.sections=ttk.Notebook(w)
@@ -278,22 +279,66 @@ class App:
             self.tree.set_children(parent,*children)
         self.tree_view=None
 
-    def opposite(self,any_day=False):
-        if not self.selection_key:return
+    def player_choices(self):
+        """One recording per owner. Prefer this day, then the original local recording."""
+        if not self.selection_key:return {}
         game,p,day=self.selection_key
-        if not p:return
+        if not p:return {}
         scout=self.scouting
         owner=scout.library_for(p).index[p]['owner']
-        if owner is None:return
-        for other in self.day_nodes:
-            g,path,n=other
-            if not path or g[:2]!=game[:2] or g==game or (not any_day and n!=day):continue
+        if type(owner) is not int:return {}
+        choices={owner:self.selection_key}
+        for key in self.day_nodes:
+            g,path,n=key
+            if not path or g[:2]!=game[:2]:continue
             side=scout.library_for(path).index[path]['owner']
-            if side is not None and owner!=side:return other
+            if type(side) is not int or side==owner:continue
+            old=choices.get(side)
+            if not old or (n==day,len(g)==2)>(old[2]==day,len(old[0])==2):
+                choices[side]=key
+        return choices
 
-    def compare_side(self):
-        key=self.opposite()
-        if key:self.show_source(key)
+    def opposite(self,any_day=False):
+        for key in self.player_choices().values():
+            if key!=self.selection_key and (any_day or key[2]==self.selection_key[2]):return key
+
+    def show_players(self,combat):
+        choices={} if combat else self.player_choices()
+        if len(choices)<2:
+            self.compare.pack_forget()
+            return
+        if self.player_buttons.keys()!=choices.keys():
+            for child in self.compare.winfo_children():child.destroy()
+            self.player_buttons={}
+            for i,side in enumerate(sorted(choices)):
+                col=i%2
+                self.compare.columnconfigure(col,weight=1,uniform='players')
+                rim=line(self.compare,EDGE)
+                rim.grid(row=i//2,column=col,sticky='nsew',padx=2,pady=2)
+                btn=button(rim,'',None)
+                btn.pack(fill='both',expand=True,padx=1,pady=1)
+                self.player_buttons[side]=btn
+        for side,key in choices.items():
+            _,path,n=key
+            info=self.scouting.library_for(path).index[path]
+            hero=info['hero']
+            fac=info['faction'] or hero_faction(hero)
+            selected=key==self.selection_key
+            available=n==self.selection_key[2]
+            color=GOLD if selected else BLUE if available else DIM
+            portrait=self.scouting.icons.get(hero,38,'portrait',color) if hero else None
+            name=labels().get(fac+'_name',fac) if fac else f'Игрок {side+1}'
+            detail=labels().get(hero) or f'Игрок {side+1}'
+            if not available:detail='Нет записи'
+            btn=self.player_buttons[side]
+            btn.master.config(bg=GOLD if selected else EDGE)
+            btn.config(image=portrait or self.scouting.emblems.get(fac) or '',compound='left',
+                       text=f' {name}\n {detail}',justify='left',font=('Segoe UI',9,'bold'),
+                       padx=2,pady=4,bg=EDGE if selected else TILE,fg=color,
+                       state='normal' if available else 'disabled',disabledforeground=DIM,
+                       cursor='hand2' if available and not selected else 'arrow',
+                       command=lambda target=key:self.show_source(target) if target!=self.selection_key else None)
+        self.compare.pack(before=self.scouting.archive_heading,fill='x',padx=7,pady=(5,0))
 
     def show_source(self,key):
         self.follow=False
@@ -342,13 +387,7 @@ class App:
             active=bool(i)==imported
             btn.config(bg=EDGE if active else TILE,fg=GOLD if active else DIM,
                        state='normal' if i or any(len(g)==2 for g in self.scouting.groups) else 'disabled')
-        if not combat and self.opposite(any_day=True):
-            paired=self.opposite()
-            title='←  Моя разбежка' if imported else 'Разбежка соперника  →'
-            if not paired:title='Нет моей записи' if imported else 'Нет записи соперника'
-            self.compare.config(text=title+f'    ·    День {key[2]}',state='normal' if paired else 'disabled',disabledforeground=DIM)
-            self.compare.pack(before=self.scouting.archive_heading,fill='x',padx=9,pady=(5,0))
-        else:self.compare.pack_forget()
+        self.show_players(combat)
         if combat:
             node=self.battle_nodes.get(self.last_battle.get(key))
             self.selected_node=node if node and self.contexts[node]==key else day
@@ -622,7 +661,7 @@ class App:
             node=self.scouting.groups.get(game+('import',))
             if node:
                 paired=self.opposite()
-                if paired and paired[0]==game+('import',):self.show_source(paired)
+                if count and paired and paired[0]==game+('import',):self.show_source(paired)
                 else:self.show_source(self.contexts[node])
                 self.tree.item(node,open=True)
                 self.tree.see(self.selected_node)
