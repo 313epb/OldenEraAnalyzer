@@ -193,6 +193,7 @@ def battle_links(records,day,entries):
     if not rows:return []
     links=[]
     for folder,meta in entries:
+        if first.get('owner')!=meta.get('owner'):continue
         if (str(meta.get('seed'))!=str(first.get('seed')) or meta.get('day')!=day
                 or not meta.get('start')):continue
         try:stamp=datetime.fromisoformat(meta['start']).timestamp()
@@ -350,6 +351,7 @@ class Scouting:
         self.icons=Icons(parent)
         self.emblems={key:self.icons.get('emblem_'+key,30) for key in FACTIONS}
         self.library=Library(ROOT)
+        self.imports=Library(DATA/'Imports'/'scouting')
         self.records=[]
         self.path=self.day=self.key=self.stamp=None
         self.paths=[]
@@ -600,10 +602,16 @@ class Scouting:
         if self.records and key and key in self.stats:
             return self.stats[key]['hero'],self.records[0].get('seed'),self.day,self.until,key
 
+    def library_for(self,path):
+        return self.imports if path.parent==self.imports.root else self.library
+
     def refresh(self,force=False):
         paths=sorted(ROOT.glob('*.jsonl'),key=lambda p:p.stem,reverse=True)
         self.paths=paths
         catalog=self.library.update(paths)
+        imported=sorted(self.imports.root.glob('*.jsonl'),reverse=True)
+        catalog.extend((p,game+('import',),stamp,days)
+                       for p,game,stamp,days in self.imports.update(imported))
         changed=catalog!=self.catalog
         old=self.catalog
         self.catalog=catalog
@@ -650,9 +658,11 @@ class Scouting:
         self.groups=games={}
         for p,game,stamp,days in self.catalog:
             if game not in games:
-                title,seed=game
+                title,seed=game[:2]
                 from factions import archive_heading
-                faction,hero=self.library.game_info(game,getattr(self,'entries',[]))
+                library=self.library_for(p)
+                entries=[(d,m) for d,m in getattr(self,'entries',[]) if (d.parent==DATA/'Imports'/'Battles')==(library is self.imports)]
+                faction,hero=library.game_info(game[:2],entries)
                 heading=archive_heading(title,faction,hero,labels())
                 g=tree.insert('','end',image=self.emblems.get(faction) or '',text=' '+heading,open=True,tags=('game',))
                 games[game]=g
@@ -685,7 +695,8 @@ class Scouting:
         title=self.tree.item(sel[0],'text')
         if not messagebox.askyesno('Удалить разбежку?',f'{title} · дней в корзину: {len(rows)}\n\nЗаписи боёв и сохранения игры останутся на месте.',parent=self.parent,default='no'):return
         p,n=rows[0]
-        self.library.discard(self.library.index[p]['time']+' · '+title,rows)
+        library=self.library_for(p)
+        library.discard(library.index[p]['time']+' · '+title,rows)
         self.refresh()
 
     def restore_menu(self):
@@ -705,6 +716,11 @@ class Scouting:
 
     def load(self,path,day=None,select=True,keep=False):
         if not keep:self.cancel_wheel()
+        if path!=self.path and self.path:
+            self.stop()
+            self.pinned_doll.hide()
+            self.book.hide()
+            self.laws.hide()
         stat=path.stat()
         same=path==self.path and self.records and self.inode==stat.st_ino and stat.st_size>=self.stamp[1]
         follow=not same or self.day==self.records[-1]['day'] and self.overview
@@ -795,7 +811,8 @@ class Scouting:
         for run in self.runs if not self.network else ():
             if run.get('casts'):
                 run['detail'],run['target']=cast_details(self.records,run,self.guard_log or ())
-        self.battles=[] if self.network else battle_links(self.records,self.day,getattr(self,'entries',[]))
+        entries=[(d,m) for d,m in getattr(self,'entries',[]) if (d.parent==DATA/'Imports'/'Battles')==(self.path.parent==self.imports.root)]
+        self.battles=[] if self.network else battle_links(self.records,self.day,entries)
         w=self.records[0]['w']
         self.zone_frame=bounds(self.zone,w)
         # Size the viewport once for the day; only the fog changes during playback.

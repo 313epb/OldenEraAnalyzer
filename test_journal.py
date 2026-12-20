@@ -179,6 +179,24 @@ class EquipmentTests(unittest.TestCase):
             self.assertIsNone(equipment(4000,100))
 
 class LoggerTests(unittest.TestCase):
+    def test_archive_opposite_requires_other_source_side_and_same_day(self):
+        from logger import App
+        from types import SimpleNamespace
+        app=App.__new__(App)
+        game=('Jebus Cross','1392897215')
+        imported=game+('import',)
+        lib=SimpleNamespace(index={'mine':{'owner':0},'theirs':{'owner':1},'copy':{'owner':0}})
+        app.scouting=SimpleNamespace(library_for=lambda p:lib)
+        app.selection_key=game,'mine',2
+        app.day_nodes=[app.selection_key,(imported,'copy',2),(imported,None,2),
+                       (('Other','2','import'),'theirs',2),(imported,'theirs',3)]
+        self.assertIsNone(app.opposite())
+        self.assertEqual(app.opposite(any_day=True),app.day_nodes[-1])
+        app.day_nodes.append((imported,'theirs',2))
+        self.assertEqual(app.opposite(),app.day_nodes[-1])
+        app.selection_key=app.day_nodes[-1]
+        self.assertEqual(app.opposite(),app.day_nodes[0])
+
     def test_scoped_inspection(self):
         import sys
         from types import SimpleNamespace
