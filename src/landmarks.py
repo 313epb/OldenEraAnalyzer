@@ -187,6 +187,8 @@ def track(d,path,state,latest,stop,journal):
             atlas.stock=previous.get('stock',{})
         guards=GuardLog()
         prev=None
+        pending=False
+        retry_at=0
         while not stop.is_set():
             require_play(d)
             seen,stamp=latest[0]
@@ -204,8 +206,18 @@ def track(d,path,state,latest,stop,journal):
                                 if obj[3] is None:obj[3]=stamp
                                 atlas.features[('saved',i)]=obj
                         saved_objects=[]
-                    atlas.save(path)
+                    pending=True
                 prev=stamp
+            if pending and time.monotonic()>=retry_at:
+                require_play(d)
+                try:
+                    atlas.save(path)
+                except PermissionError:
+                    # Windows readers can briefly deny atomic replacement. Keep
+                    # collecting discoveries and retry even if the hero stands still.
+                    retry_at=time.monotonic()+.2
+                else:
+                    pending=False
             atlas.inspect_banks(side)
             latest[1]=atlas.bank_sizes
             stop.wait(.12)
