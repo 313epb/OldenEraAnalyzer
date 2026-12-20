@@ -102,6 +102,39 @@ class CaptureTest(unittest.TestCase):
         self.assertEqual(changed,second)
         self.assertEqual(decode(encode(dict(second,time=3),second),changed)['laws'],second['laws'])
 
+    def test_tactics_panel_rejects_mixed_sides_and_finished_placement(self):
+        spec=importlib.util.spec_from_file_location('positions_test',Path(__file__).with_name('positions.py'))
+        with patch.dict(sys.modules,{'oe_log':Mock(),'battle_stats':Mock()}):
+            mod=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            refs={1016:1,1344:2000,2016:3000,3240:2000,3184:4000,4056:5000,
+                  1368:6000,1376:7000,6016:3000,7016:3000,6024:81,7024:82}
+            mod.q=lambda p:refs.get(p,0)
+            mod.kind=lambda p:{1000:'BhBattleTacticsView',99:'Unit'}.get(p,'')
+            mod.array=lambda p:(81,82)
+            mod.valid_battle=lambda p:p==3000
+            self.assertEqual(mod.tactics_battle(1000),3000)
+            refs[7024]=83
+            self.assertEqual(mod.tactics_battle(1000),0)
+            refs[7024]=82
+            refs[4072]=99
+            self.assertEqual(mod.tactics_battle(1000),0)
+
+    def test_late_wall_is_not_in_starting_formation(self):
+        from action_view import Actions
+        frame=dict(after_event=2,time='T',size=[12,10],heroes=[dict(mana=18,start_mana=30)],
+                   units=[dict(uid=1,unit='trogl',side=0,placement=[0,2],cell=[2,2],transfer_count=10)],
+                   objects=[dict(cell=[3,4])])
+        replay=Mock(frames=[frame])
+        replay.frame.return_value=frame
+        with patch('action_view.timeline',return_value=[dict(end=i,frame=0) for i in range(3)]):
+            actions=Actions(replay)
+        self.assertEqual(actions.frame(0)['objects'],[])
+        self.assertEqual(actions.frame(0)['heroes'][0]['mana'],30)
+        self.assertEqual(actions.frame(1)['units'][0]['cell'],[0,2])
+        self.assertIs(actions.frame(2),frame)
+        self.assertEqual(frame['objects'],[dict(cell=[3,4])])
+
     def test_tracker_writes_complete_field_once(self):
         import json
         spec=importlib.util.spec_from_file_location('positions_test',Path(__file__).with_name('positions.py'))

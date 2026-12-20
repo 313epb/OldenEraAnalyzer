@@ -20,13 +20,37 @@ def find():
   if saved['pid']==pid and pool(saved['view']):return saved['view']
  from oe_log import mini_class_name
  namespace=b'Hex.Session.Battle.BattleLog\0'
- for ref in battle_refs(mini_class_name()):
+ for ref in battle_refs(mini_class_name(),preferred=256<<20):
   if read(q(ref+8),len(namespace))!=namespace:continue
-  for v in battle_refs(ref-16):
+  for v in battle_refs(ref-16,preferred=48<<20):
    if not q(v+8) and pool(v):
     cache.write_text(json.dumps(dict(pid=pid,view=v)))
     return v
  raise RuntimeError('Open manual combat and retry')
+def tactics_view():
+ # The log presenter has no last event during placement. Locate the tactics panel
+ # independently so a cold search never blocks event collection.
+ from oe_log import mini_class_name
+ cache=root/'tactics.json'
+ try:
+  saved=json.loads(cache.read_bytes())
+  t=saved['view']
+  if saved['pid']==pid and label(t)=='BhBattleTacticsView' and q(t+16):return t
+ except (OSError,ValueError,TypeError,KeyError):pass
+ ns=b'Hex.Session.UI\0'
+ for ref in battle_refs(mini_class_name(b'BhBattleTacticsView'),preferred=256<<20):
+  if read(q(ref+8),len(ns))!=ns:continue
+  for t in battle_refs(ref-16,limit=17<<20,preferred=16<<20):
+   if not q(t+8) and q(t+16) and label(q(t+288))=='BhBattleTacticsSwords':
+    try:cache.write_text(json.dumps(dict(pid=pid,view=t)))
+    except OSError:pass
+    return t
+  return
+
+def prepare_tactics(result):
+ try:result.append(tactics_view())
+ except (OSError,ValueError,RuntimeError):return
+
 def message(t):
  if label(t)!='TextMeshProUGUI':return ''
  s=q(t+224)
@@ -67,6 +91,10 @@ def record(b=0):
  world=find_world(info.get('day'),info.get('seed')) if info else None
  if not world and info and info.get('multiplayer'):return
  require_play(world)
+ panels=[]
+ if info and not info.get('multiplayer') and getattr(session.session,'local',False) is True:
+    import threading
+    threading.Thread(target=prepare_tactics,args=(panels,),daemon=True).start()
  view=find()
  require_play(world)
  if key and (session.read() or {}).get('key')!=key:return
@@ -96,10 +124,14 @@ def record(b=0):
     break
    now=time.monotonic()
    current=battle(view)
+   if not current and not started and not cursor.seq and panels and panels[0]:
+    from positions import tactics_battle
+    current=tactics_battle(panels[0])
    if current:
     if tracker.b and current!=tracker.b:
      print("Battle instance changed")
      break
+    if not started:due=0
     started=True
     tracker.b=current
    # Round markers may temporarily replace the last unit event.
@@ -133,8 +165,8 @@ def record(b=0):
    if now>=due:
     tracker.tick(view,cursor.seq)
     if cursor.seq and tracker.path.exists() and due==0:tracker.casts.save()
-    due=now+(.8 if started else .35)
-   time.sleep(.10)
+    due=now+(.8 if cursor.seq else .12)
+   time.sleep(.10 if cursor.seq else .03)
 if __name__=='__main__':
  try:record()
  except KeyboardInterrupt:pass

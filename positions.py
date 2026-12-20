@@ -17,6 +17,20 @@ def battle(view):
  side=q(last+24)
  b=q(side+16)
  return b if valid_battle(b) else 0
+def tactics_battle(panel):
+ # Only accept a live placement panel whose two sides belong to this field.
+ if kind(panel)!='BhBattleTacticsView' or not q(panel+16):return 0
+ manager=q(panel+344)
+ if not manager:return 0
+ b=q(manager+16)
+ if not b or q(b+240)!=manager or not valid_battle(b):return 0
+ team=array(q(q(b+184)+56))
+ pair=(q(panel+368),q(panel+376))
+ if len(team)!=2 or not all(p and q(p+16)==b for p in pair):return 0
+ if {q(p+24) for p in pair}!=set(team):return 0
+ if kind(q(q(b+184)+72))=='Unit':return 0
+ return b
+
 def valid_battle(b):
  if not b:return False
  sides=array(q(q(b+184)+56))

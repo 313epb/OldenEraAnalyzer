@@ -107,7 +107,7 @@ def battle_equipment(info,sid,world=None):
             if a.integer(hero+20)==idx and a.string(a.q(hero+40))==sid:
                 preset=a.integer(a.q(hero+248)+16)
                 gear=equipment(d,hero)
-                if gear is not None and 0<=preset<3 and preset==a.integer(a.q(hero+248)+16):return dict(equipment=gear,preset=preset,skills=hero_skills(hero))
+                if gear is not None and 0<=preset<3 and preset==a.integer(a.q(hero+248)+16):return dict(equipment=gear,preset=preset,skills=hero_skills(hero),world_spells=a.map_magic(hero)[1])
     except (OSError,KeyError,ValueError,TypeError,struct.error,IndexError):pass
 
 
