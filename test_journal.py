@@ -179,7 +179,7 @@ class EquipmentTests(unittest.TestCase):
             self.assertIsNone(equipment(4000,100))
 
 class LoggerTests(unittest.TestCase):
-    def test_archive_opposite_requires_other_source_side_and_same_day(self):
+    def test_archive_opposite_requires_other_side_and_same_day(self):
         from logger import App
         from types import SimpleNamespace
         app=App.__new__(App)
@@ -196,6 +196,13 @@ class LoggerTests(unittest.TestCase):
         self.assertEqual(app.opposite(),app.day_nodes[-1])
         app.selection_key=app.day_nodes[-1]
         self.assertEqual(app.opposite(),app.day_nodes[0])
+
+        app.day_nodes=[k for k in app.day_nodes if k[0]==imported]
+        self.assertEqual(app.opposite(),(imported,'copy',2))
+        self.assertEqual(set(app.player_choices()),{0,1})
+        app.selection_key=imported,'theirs',3
+        self.assertIsNone(app.opposite())
+        self.assertEqual(app.opposite(any_day=True),(imported,'copy',2))
 
     def test_scoped_inspection(self):
         import sys
