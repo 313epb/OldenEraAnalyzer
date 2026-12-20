@@ -467,6 +467,18 @@ class NetworkRecoveryTest(unittest.TestCase):
             self.assertIsNone(sj.recover_turn(path,session,state,{0}))
             for key,other in [('side',1),('seed','321'),('ready_at',101)]:
                 with patch.object(session,key,other):self.assertIsNone(sj.match_path(a.ROOT,session))
+            old=path.read_bytes()
+            with patch.object(a,'running_world',return_value=False):
+                with self.assertRaises(SystemExit) as stopped:run(b'\0\0\1')
+                self.assertEqual(stopped.exception.code,26)
+            with patch.object(a,'running_world',return_value=True):
+                run(b'\0\0\1')
+                run(b'\0\0\1')
+            self.assertEqual(path.read_bytes(),old)
+            second=sj.match_path(a.ROOT,session)
+            self.assertNotEqual(second,path)
+            self.assertEqual(len(second.read_bytes().splitlines()),1)
+            self.assertEqual(len(list(a.ROOT.glob('*.jsonl'))),2)
             handle=game_process.claim_recorder(os.getpid(),'adventure')
             try:
                 with self.assertRaises(SystemExit) as exc:a.capture()
