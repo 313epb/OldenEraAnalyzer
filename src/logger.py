@@ -145,6 +145,8 @@ class App:
         style.configure('TNotebook',background=PANEL,borderwidth=0)
         style.configure('TNotebook.Tab',background=TILE,foreground=DIM,padding=(7,6))
         style.map('TNotebook.Tab',background=[('selected',EDGE)],foreground=[('selected',INK)])
+        from hero_doll import notebook_trim
+        notebook_trim(style,self.w)
         self.ai_window=None
         self.emblems=self.scouting.emblems
         self.tree.tag_configure('map',foreground=GOLD,font=('Segoe UI',9,'bold'))
@@ -179,6 +181,14 @@ class App:
         header=line(left)
         header.pack(fill='x',padx=16,pady=(8,0))
         self.laws=Laws(header,button)
+        from hero_doll import SpellBook,icon_button
+        self.battle_book=SpellBook(header,self.scouting.icons)
+        self.book_button=icon_button(button(header,'Книга магии',self.toggle_battle_book),True)
+        self.book_button.config(state='disabled')
+        self.book_button.bind('<Unmap>',lambda e:self.battle_book.hide(),add='+')
+        if self.w.winfo_screenwidth()<980:
+            self.battle_book.before_open=self.laws.hide
+            self.laws.before_open=self.battle_book.hide
         self.title=label(header,'',INK,15,True)
         self.title.pack(side='left',fill='x',expand=True)
         self.scouting.doll.bind(self.title,lambda e:self.battle_hero())
@@ -498,6 +508,8 @@ class App:
             for widget in self.badges:widget.pack_forget()
             for widget in (self.sub,self.event,self.stats,self.detail,self.progress,self.hint):widget.config(text='')
             self.laws.update(None)
+            self.battle_book.hide()
+            self.book_button.config(state='disabled')
             self.title.config(text='Нет записанных боёв')
             if self.ai_window:self.ai_window.win.destroy();self.ai_window=None
         self.status.config(text='Бой перемещён в корзину')
@@ -661,6 +673,32 @@ class App:
         n=self.logmap[self.log.nearest(e.y)]
         self.go(self.r.at_event(n))
         if self.f['after_event']<n:self.event.config(text='Для события нет снимка поля. Показан последний доступный.')
+    def battle_book_data(self):
+        if not self.r or not getattr(self,'f',None):return
+        h=(self.f.get('heroes') or [None])[0]
+        if not h:return
+        hero=dict(h,sid=h['hero'])
+        if h.get('spells') is not None:
+            hero['spells']=[[x['id'],x.get('level',0),x.get('learned',True)] if isinstance(x,dict) else x for x in h['spells']]
+        day=self.selection_key[2] if self.selection_key else metadata(self.r.folder).get('day','—')
+        if 'world_spells' not in hero and self.selection_key and self.selection_key[1]==self.scouting.path:
+            stamp=self.f.get('time')
+            try:stamp=datetime.fromisoformat(stamp).timestamp()
+            except (TypeError,ValueError):stamp=None
+            for row in reversed(self.scouting.records):
+                if not stamp or row['time']>stamp or row['day']!=day:continue
+                previous=next((v for v in row.get('heroes',{}).values() if v['sid']==hero['sid']),{})
+                if 'world_spells' in previous:hero['world_spells']=previous['world_spells']
+                break
+        return hero,None,day,None,None
+
+    def toggle_battle_book(self):
+        if self.battle_book.window:return self.battle_book.hide()
+        self.stop()
+        self.scouting.doll.hide()
+        self.battle_book.show(self.battle_book_data())
+        if self.battle_book.window:self.battle_book.tabs.select(1)
+
     def battle_hero(self):
         if not self.r or not self.selection_key:return
         hero=(self.f.get('heroes') or [None])[0]
@@ -694,6 +732,8 @@ class App:
         if self.sections.index('current')==1:self.scouting.doll.hide()
         r=self.r;f=self.f=r.frame(self.idx)
         self.laws.update(f.get('laws'))
+        self.book_button.config(state='normal' if (f.get('heroes') or [None])[0] else 'disabled')
+        if self.battle_book.window:self.battle_book.show(self.battle_book_data())
         self.tab_hint()
         self.units={u['uid']:u for u in f['units']}
         self.pick=f.get('active');self.highlight=None
@@ -708,11 +748,12 @@ class App:
             energy=hero.get('energy') or next((v['energy'] for v in reversed(r.energy) if v['time']<=f['time']),None)
             mana=hero.get('mana',hero.get('mana_candidates',['?'])[0])
             extra=f"   ·   Ур. {hero['level']}    Мана {mana}/{hero['max_mana']}"
-            if energy:extra+=f"    Энергия {energy['value']}/{energy['cap']}"
+            if energy and not f.get('reconstructed'):extra+=f"    Энергия {energy['value']}/{energy['cap']}"
         icon=self.scouting.icons.get(hero['hero'],38,'portrait',GOLD) if hero else None
         if hero and hero.get('preset') in (0,1,2):extra+=f"    Набор {hero['preset']+1}"
-        self.title.config(image=icon or '',compound='left',text=('  ' if icon else '')+r.title()+extra,wraplength=max(450,self.board.winfo_width()-32))
+        self.title.config(image=icon or '',compound='left',text=('  ' if icon else '')+r.title()+extra,wraplength=max(140,self.board.winfo_width()-160))
         stamp=r.log[action['start']-1][2:10] if action and action['start'] else f['time'][11:19]
+        if f.get('reconstructed') and not n:stamp='До первого действия'
         self.sub.config(text=f"{stamp}   •   {r.note}",wraplength=max(420,self.board.winfo_width()-35))
         self.draw_queue()
         if self.ai_window and self.ai_window.win.winfo_exists():
@@ -793,7 +834,7 @@ class App:
         for uid,(x,y) in self.centers.items():
             if math.hypot(x-e.x,y-e.y)<self.radius:self.inspect(uid);return
     def resize_board(self,event):
-        self.title.config(wraplength=max(450,event.width-32))
+        self.title.config(wraplength=max(140,event.width-160))
         self.sub.config(wraplength=max(420,event.width-35))
         self.draw()
 

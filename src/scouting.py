@@ -408,22 +408,26 @@ class Scouting:
         right.pack_propagate(False)
         heading=tk.Frame(right,bg=PANEL)
         heading.pack(fill='x',padx=12,pady=(10,3))
-        from hero_doll import control_icon,SpellBook
-        from hero_doll import Laws
-        self.laws=Laws(heading,button)
+        from hero_doll import icon_button,SpellBook,Laws
+        self.hero=label(heading,'Герои',GOLD,14,True,anchor='w',compound='left',wraplength=219,justify='left')
+        self.hero.pack(fill='x',pady=(0,4))
+        tools=tk.Frame(heading,bg=PANEL)
+        tools.pack(fill='x')
+        self.laws=Laws(tools,button)
         self.book=SpellBook(parent,self.icons)
-        self.book_button=button(heading,'Книга магии',self.open_book)
-        self.doll_button=button(heading,'Кукла',lambda:self.pinned_doll.hide() if self.pinned_doll.win else self.open_doll(self.key),GOLD)
+        self.book_button=button(tools,'Книга магии',self.open_book)
+        self.doll_button=button(tools,'Кукла',lambda:self.pinned_doll.hide() if self.pinned_doll.win else self.open_doll(self.key),GOLD)
         for btn in (self.book_button,self.doll_button):
-            btn.image=control_icon(btn,btn is self.book_button)
-            btn.config(image=btn.image,state='disabled',width=32,height=32)
-            btn.pack(side='right',padx=(3,0))
+            icon_button(btn,btn is self.book_button)
+            btn.config(state='disabled')
+        self.laws.before_open=lambda:self.pinned_doll.hide()
+        if parent.winfo_screenwidth()<980:
+            self.book.before_open=lambda:(self.laws.hide(),self.pinned_doll.hide())
+            self.laws.before_open=lambda:(self.book.hide(),self.pinned_doll.hide())
         self.body.bind('<Unmap>',lambda e:self.book.hide(),add='+')
-        self.hero=label(heading,'Герои',GOLD,14,True,anchor='w',compound='left')
-        self.hero.pack(side='left',fill='x',expand=True)
         self.hero.bind('<Button-1>',lambda e:self.open_doll(self.key))
-        self.metrics=label(right,'',TEAL,10,True)
-        self.metrics.pack(anchor='w',padx=12,pady=(0,10))
+        self.metrics=label(tools,'',TEAL,9,True,anchor='w',justify='left',wraplength=146)
+        self.metrics.pack(side='left',fill='x',expand=True)
         self.links=tk.Frame(right,bg=PANEL)
         self.links.pack(fill='x',padx=10)
         roster=framed(right)
@@ -583,6 +587,8 @@ class Scouting:
         if not data:return
         self.stop()
         self.doll.hide()
+        self.laws.hide()
+        if self.body.winfo_screenwidth()<980:self.book.hide()
         self.pinned_doll.open_snapshot(data,self.records[0].get('multiplayer',False))
 
     def hero_data(self,key):
@@ -1149,7 +1155,7 @@ class Scouting:
                 return
             preset=f"  ·  Набор {h['preset']+1}" if h.get('preset') in (0,1,2) else ''
             if 'mana' in h:preset=f" · Мана {h['mana']}"+preset
-            self.metrics.config(text=f"{st['mp']} ОД · Осталось {h['mp']} · {h['xp']} опыта{preset}",wraplength=280)
+            self.metrics.config(text=f"{st['mp']} ОД · Осталось {h['mp']} · {h['xp']} опыта{preset}",wraplength=146)
             if self.current_cast and self.runs[self.stage-1]['hero']==self.key:
                 current=self.runs[self.stage-1]
                 block('✦ '+spell_title(self.current_cast),current.get('detail',''))

@@ -29,18 +29,21 @@ def regions():
 def meta():
  for addr,size,kind,prot in regions():
   if size>=23000000 and read(addr,8)==bytes.fromhex('af1bb1fa1f000000'):return addr
-def mini_class_name():
+def mini_class_name(class_name=b"BhBattleLogMini"):
  m=meta()
  header=read(m+24,8) if m else b''
  if len(header)==8:
   offset,size=struct.unpack('<II',header)
   data=read(m+offset,size)
-  pos=data.find(b'\0BhBattleLogMini\0')
+  pos=data.find(b'\0'+class_name+b'\0')
   if pos>=0:return m+offset+pos+1
  raise RuntimeError('Battle log class missing from game metadata')
-def battle_refs(target,limit=0):
+def battle_refs(target,limit=0,preferred=None):
  pat=struct.pack('<Q',target)
- for addr,size,kind,prot in regions():
+ blocks=regions()
+ if preferred:
+  blocks=sorted((r for r in blocks if r[2:]==(0x20000,4)),key=lambda r:abs(r[1]-preferred))
+ for addr,size,kind,prot in blocks:
   if kind!=0x20000 or prot!=4 or (limit and size>limit):continue
   for off in range(0,size,4194304):
    data=read(addr+off,min(4194304,size-off))

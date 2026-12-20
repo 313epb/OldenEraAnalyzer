@@ -72,6 +72,32 @@ def framed(host,bg=BASE):
     return rim
 
 
+def notebook_trim(style,root):
+    # Nine-slice borders keep every tab the same height, including the selected tab.
+    def tile(fill,edge,accent):
+        im=tk.PhotoImage(master=root,width=17,height=17)
+        im.put(edge,to=(1,1,16,16))
+        im.put(fill,to=(2,2,15,15))
+        im.put(accent,to=(4,14,13,16))
+        for x in (1,13):im.put(accent,to=(x,1,x+3,3))
+        return im
+    root.tab_skins=[tile('#1d3041','#39536a','#50748a'),tile('#29415a','#79bdbd',TEAL),tile('#284357','#a88a55',GOLD)]
+    idle,hover,selected=root.tab_skins
+    style.element_create('Logger.tab','image',idle,('selected',selected),('active',hover),border=6,sticky='nsew')
+    style.layout('TNotebook.Tab',[('Logger.tab',dict(sticky='nsew',children=[
+        ('Notebook.padding',dict(sticky='nsew',children=[('Notebook.label',dict(sticky=''))]))]))])
+    style.configure('TNotebook.Tab',expand=(0,0,0,0),padding=(8,7))
+    style.map('TNotebook.Tab',expand=[('selected',(0,0,0,0))],foreground=[('selected',GOLD),('active',TEAL)])
+
+def icon_button(btn,kind):
+    btn.image=control_icon(btn,kind)
+    btn.config(image=btn.image,width=32,height=32,highlightthickness=1,
+               highlightbackground='#47647b',highlightcolor=GOLD,relief='flat',bd=0)
+    btn.bind('<Enter>',lambda e:btn.config(highlightbackground=GOLD),add='+')
+    btn.bind('<Leave>',lambda e:btn.config(highlightbackground='#47647b'),add='+')
+    btn.pack(side='right',padx=(4,1))
+    return btn
+
 def control_icon(parent,book):
     from scout_icons import Image,ImageTk,ImageDraw
     im=Image.new('RGBA',(96,96))
@@ -142,9 +168,8 @@ class Laws:
     def __init__(self,parent,make_button):
         self.window=self.data=None
         self.button=make_button(parent,'Законы',self.toggle)
-        self.button.image=control_icon(self.button,'laws')
-        self.button.config(image=self.button.image,width=32,height=32,state='disabled')
-        self.button.pack(side='right',padx=(3,0))
+        icon_button(self.button,'laws')
+        self.button.config(state='disabled')
         self.button.bind('<Unmap>',lambda e:self.hide(),add='+')
 
     def hide(self):
@@ -153,11 +178,12 @@ class Laws:
 
     def toggle(self):
         if self.window:return self.hide()
+        if hasattr(self,'before_open'):self.before_open()
         w=self.window=tk.Toplevel(self.button,bg=BASE)
         w.title('Законы фракции')
         root=self.button.winfo_toplevel()
         w.transient(root)
-        w.geometry('400x320'+panel_position(root,320,True))
+        w.geometry('400x320'+panel_position(root,320))
         w.minsize(320,180)
         w.protocol('WM_DELETE_WINDOW',self.hide)
         w.bind('<Escape>',lambda e:self.hide())
@@ -203,6 +229,7 @@ class SpellBook:
         if not data:return self.hide()
         hero,_,day,_,_=data
         if not self.window:
+            if hasattr(self,'before_open'):self.before_open()
             w=self.window=tk.Toplevel(self.parent,bg=BASE)
             w.title('Книга магии')
             w.transient(self.parent.winfo_toplevel())
@@ -213,8 +240,8 @@ class SpellBook:
             header=tk.Frame(w,bg=BASE)
             header.pack(fill='x',padx=12,pady=10)
             self.mana=tk.Label(header,bg=BASE,fg=TEAL,font=('Segoe UI',11,'bold'))
-            self.mana.pack(side='right')
-            self.title=tk.Label(header,bg=BASE,fg=GOLD,font=('Segoe UI',11,'bold'),compound='left')
+            self.mana.pack(side='right',padx=(6,0))
+            self.title=tk.Label(header,bg=BASE,fg=GOLD,font=('Segoe UI',11,'bold'),compound='left',wraplength=205,justify='left')
             self.title.pack(side='left')
             self.note=tk.Label(w,bg=BASE,fg=DIM,font=('Segoe UI',9),wraplength=310)
             self.note.pack(side='bottom',pady=5)
