@@ -291,6 +291,7 @@ class Doll:
         self.army=None
         self.parent=parent
         self.icons=icons
+        self.stats=None
         self.key=self.timer=self.win=None
         self.generation=0
 
@@ -319,7 +320,8 @@ class Doll:
             return
         self.x,self.y=event.x_root,event.y_root
         self.army=hero.get('army')
-        key=(event.widget,sid,identity,seed,day,stamp,self.army,hero.get('skills'),hero.get('equipment'),hero.get('preset'))
+        self.stats=hero.get('stats')
+        key=(event.widget,sid,identity,seed,day,stamp,self.army,self.stats,hero.get('skills'),hero.get('equipment'),hero.get('preset'))
         if key==self.key:return
         self.hide()
         self.key=key
@@ -332,6 +334,7 @@ class Doll:
         sid=hero['sid']
         gear=hero.get('equipment')
         self.army=hero.get('army')
+        self.stats=hero.get('stats')
         self.key=(hero.get('skills'),gear,hero.get('preset'))
         self.title=f"Разбежка · {labels().get(sid,sid)} · День {day} · {datetime.fromtimestamp(stamp):%H:%M:%S}"
         self.show(sid,gear,seed,day,stamp,identity,allow_save=not network)
@@ -377,7 +380,7 @@ class Doll:
         stacks=list(army.items()) if isinstance(army,dict) else []
         army_height=30+max(1,(len(stacks)+1)//2)*32
         lines=sum(max(1,len(b)) for _,_,b in rows)
-        height=max(316+max(1,count)*step,36+len(rows)*24+lines*16+army_height)
+        height=max(316+max(1,count)*step,66+(36+len(rows)*24+lines*16 if rows else 0)+army_height)
         # Prefer an overlay within Logger so hover never depends on the window
         # manager raising a separate popup, including on secondary monitors.
         if not self.pinned:
@@ -467,11 +470,22 @@ class Doll:
                         c.tag_bind(part,'<Leave>',lambda e:c.delete('full_name'))
         if not shown:text(132,318,'Нет надетых артефактов' if gear else 'Нет данных для этого момента',DIM)
         c.create_rectangle(264,0,width,height,fill='#142436',outline='#354e64')
-        army_top=height-army_height if rows else 0
+        stats=self.stats or {}
+        for i,(key,title) in enumerate((('attack','Атака'),('defence','Защита'),
+                ('power','Сила магии'),('knowledge','Знания'),('morale','Мораль'),('luck','Удача'))):
+            x=271+131*(i%2)
+            y=14+19*(i//2)
+            value=stats.get(key)
+            c.create_rectangle(x,y-8,x+125,y+8,fill='#1d3043',outline='')
+            text(x+6,y,title,INK,12,'w')
+            text(x+119,y,'—' if value is None else str(value),
+                 DIM if value is None else '#ff9986' if value<0 else TEAL,13,'e',True)
+        c.create_line(274,65,width-10,65,fill='#416077')
+        army_top=height-army_height if rows else 66
         if rows:
-            text(274,14,'Навыки',GOLD,14,'w',True)
-            text(width-10,14,'Выбранные бонусы',TEAL,11,'e')
-            y=28
+            text(274,80,'Навыки',GOLD,14,'w',True)
+            text(width-10,80,'Выбранные бонусы',TEAL,11,'e')
+            y=94
             for title,level,bonuses in rows:
                 c.create_line(274,y,width-10,y,fill='#354e64')
                 cy=y+12

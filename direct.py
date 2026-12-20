@@ -108,7 +108,9 @@ def record(b=0):
     if not session.session.can_record() or info.get('owner')!=session.session.side:return
     bind_session(session.session)
  from adventure import find as find_world
- world=find_world(info.get('day'),info.get('seed')) if info else None
+ if info and info.get('multiplayer'):
+    world=find_world(info.get('day'),info.get('seed'),match_start=session.session.ready_at)
+ else:world=find_world(info.get('day'),info.get('seed')) if info else None
  if not world and info and info.get('multiplayer'):return
  require_play(world)
  panels=[]

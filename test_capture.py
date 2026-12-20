@@ -135,6 +135,64 @@ class CaptureTest(unittest.TestCase):
         self.assertIs(actions.frame(2),frame)
         self.assertEqual(frame['objects'],[dict(cell=[3,4])])
 
+    def test_fragmented_pool_keeps_priority_without_reading_gaps(self):
+        spec=importlib.util.spec_from_file_location('test_reader',Path(__file__).with_name('oe_log.py'))
+        with patch.dict(sys.modules,{'game_process':Mock(connect=Mock(return_value=(123,0)))}):
+            reader=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(reader)
+        base=1<<27
+        pool=16<<20
+        reader.memory_ranges=lambda:iter([(base,base,4096,4096,4,131072),
+                          (base+4096,base,pool-8192,8192,0,131072),
+                          (base+pool-4096,base,4096,4096,4,131072)])
+        self.assertEqual(list(reader.heap_regions()),[(base,4096,pool),(base+pool-4096,4096,pool)])
+
+    def test_rematch_ignores_frozen_world_with_shared_seed(self):
+        import json
+        spec=importlib.util.spec_from_file_location('rematch',Path(__file__).with_name('adventure.py'))
+        modules={'oe_log':Mock(pid=45),'fairplay':Mock()}
+        modules['fairplay'].network_owner.return_value=0
+        with TemporaryDirectory() as tmp,patch.dict(sys.modules,modules):
+            a=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(a)
+            a.ROOT=Path(tmp)/'scouting'
+            cache=Path(tmp)/'adventure-session.json'
+            cache.write_text(json.dumps(dict(pid=45,address=100,owner=0,seed='555',match_start=1,map_id=300)))
+            a.valid=lambda d:True
+            a.integer=lambda addr:1 if addr in (252,352) else 300
+            a.game_seed=lambda d:'555'
+            ticks=iter([10,10.2])
+            a.clock_value=lambda d:9 if d==100 else next(ticks)
+            a.meta=lambda:1000
+            a.read=lambda p,n:bytes(8) if p==1024 else b'\0Data\0Hex.Session.Data\0'
+            self.assertEqual(a.class_priority((0,256<<20,(512<<20)-4096)),0)
+            self.assertEqual(a.class_priority((0,4096,256<<20)),0)
+            a.heap_regions=lambda:[]
+            a.matches=Mock(side_effect=[[40],[100,200]])
+            a.name=lambda p:'Data'
+            with patch.object(a.time,'sleep'):
+                self.assertEqual(a.find(1,'555',match_start=2),200)
+                self.assertEqual(a.find(1,'555',match_start=2),200)
+            self.assertEqual(json.loads(cache.read_bytes())['match_start'],2)
+            self.assertEqual(a.matches.call_count,2)
+
+    def test_live_stats_require_same_world_and_hero(self):
+        import struct
+        spec=importlib.util.spec_from_file_location('stat_reader',Path(__file__).with_name('adventure.py'))
+        with patch.dict(sys.modules,{'oe_log':Mock(pid=1)}):
+            a=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(a)
+            a._hero_managers[100]=200
+            pointers={232:100,304:400,416:500,516:600,640:700,716:800,892:200,868:1000}
+            a.q=lambda p:pointers.get(p,0)
+            a.integer=lambda p:2
+            a.name=lambda p:'HeroStat'
+            a.read=lambda p,n:struct.pack('<6i',3,2,4,5,-2,1)
+            self.assertEqual(a.hero_stats(100,1,800),dict(attack=3,defence=2,power=4,knowledge=5,luck=-2,morale=1))
+            self.assertIsNone(a.hero_stats(100,1,801))
+            pointers[232]=300
+            self.assertIsNone(a.hero_stats(100,1,800))
+
     def test_tracker_writes_complete_field_once(self):
         import json
         spec=importlib.util.spec_from_file_location('positions_test',Path(__file__).with_name('positions.py'))
