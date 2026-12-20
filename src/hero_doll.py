@@ -76,7 +76,15 @@ def control_icon(parent,book):
     from scout_icons import Image,ImageTk,ImageDraw
     im=Image.new('RGBA',(96,96))
     d=ImageDraw.Draw(im)
-    if book:
+    if book=='laws':
+        d.rounded_rectangle((19,10,77,83),7,'#ffdea2',GOLD,3)
+        for y in (22,33,44):d.line((29,y,66,y),'#855326',4)
+        d.rounded_rectangle((9,4,87,16),6,GOLD,BASE,3)
+        d.rounded_rectangle((9,74,87,86),6,GOLD,BASE,3)
+        d.polygon([(49,62),(72,62),(76,93),(61,85),(49,94)],TEAL)
+        d.ellipse((41,44,80,83),'#9d3646',GOLD,4)
+        d.polygon([(61,51),(72,63),(61,75),(50,63)],GOLD)
+    elif book:
         for side in (-1,1):
             def points(*pairs):return [(48+side*x,y) for x,y in pairs]
             d.polygon(points((0,27),(43,14),(43,77),(0,86)),GOLD)
@@ -128,6 +136,58 @@ def panel_position(root,height,book=False):
     x=max(0,min(left+offset,screen-BOOK_WIDTH-16)) if book else left
     y=root.winfo_rooty()+(root.winfo_height()-height)//2
     return f'+{x}+{max(0,min(y,root.winfo_screenheight()-height-56))}'
+
+
+class Laws:
+    def __init__(self,parent,make_button):
+        self.window=self.data=None
+        self.button=make_button(parent,'Законы',self.toggle)
+        self.button.image=control_icon(self.button,'laws')
+        self.button.config(image=self.button.image,width=32,height=32,state='disabled')
+        self.button.pack(side='right',padx=(3,0))
+        self.button.bind('<Unmap>',lambda e:self.hide(),add='+')
+
+    def hide(self):
+        if self.window:self.window.destroy()
+        self.window=None
+
+    def toggle(self):
+        if self.window:return self.hide()
+        w=self.window=tk.Toplevel(self.button,bg=BASE)
+        w.title('Законы фракции')
+        root=self.button.winfo_toplevel()
+        w.transient(root)
+        w.geometry('400x320'+panel_position(root,320,True))
+        w.minsize(320,180)
+        w.protocol('WM_DELETE_WINDOW',self.hide)
+        w.bind('<Escape>',lambda e:self.hide())
+        self.title=tk.Label(w,bg=BASE,fg=GOLD,font=('Segoe UI',11,'bold'))
+        self.title.pack(anchor='w',padx=14,pady=9)
+        rim=framed(w)
+        rim.pack(fill='both',expand=True,padx=8,pady=(0,8))
+        tree=self.tree=ttk.Treeview(rim,style='Inset.Treeview',show='tree',columns=('level',),selectmode='none')
+        tree.column('#0',width=270,minwidth=170)
+        tree.column('level',width=70,anchor='center',stretch=False)
+        bar=ttk.Scrollbar(rim,command=tree.yview)
+        bar.pack(side='right',fill='y',padx=(0,6),pady=6)
+        tree.config(yscrollcommand=bar.set)
+        tree.pack(fill='both',expand=True,padx=6,pady=6)
+        self.render()
+
+    def update(self,data):
+        if self.data==data:return
+        self.data=data
+        self.button.config(state='normal' if data is not None else 'disabled')
+        if data is None:self.hide()
+        elif self.window:self.render()
+
+    def render(self):
+        levels=self.data['levels']
+        self.title.config(text=f"Законы  ·  {len(levels)}     Потрачено очков  ·  {self.data['spent']}")
+        self.tree.delete(*self.tree.get_children())
+        if not levels:self.tree.insert('','end',text='  Законы пока не приняты')
+        for sid,level in levels.items():
+            self.tree.insert('','end',text='  '+labels().get(sid+'_name',sid),values=(f'Ур. {level}',))
 
 
 class SpellBook:

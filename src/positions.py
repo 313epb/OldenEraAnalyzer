@@ -33,6 +33,20 @@ def add_egg(eggs,t,sides):
   if side in sides and pos and t in items(q(tile+40)):
    eggs.append(dict(uid=uint(t+52),side=sides.index(side),cell=pos,unit=sid))
 
+def spell_object(t,sides,own):
+ # The same field-object layout is shared by traps and solid obstacles.
+ sid=text(q(t+32))
+ if not sid.startswith(('magic_space_trap_jaws_summon','magic_space_trap_snare_summon',
+                        'magic_primal_wall_of_flame_summon','crystal_crown','cave_in_obstacle')):return
+ owner=q(t+56)
+ side=sides.index(owner) if owner in sides else None
+ solid=sid.startswith(('crystal_crown','cave_in_obstacle'))
+ if own is not None and not solid and side!=0:return
+ tile=q(q(t+24)+16)
+ point=cell(tile)
+ if point and t in items(q(tile+40)):
+  return dict(uid=uint(t+52),side=side,cell=point,sid=sid,solid=solid)
+
 def snapshot(b,own=None):
  w,h=struct.unpack('<ii',read(q(b+120)+16,8))
  if not (0<w<=100 and 0<h<=100):raise ValueError()
@@ -45,11 +59,16 @@ def snapshot(b,own=None):
   for e in items(q(q(s+40)+32)):
    if kind(q(e+16))=='Unit':start[q(e+16)]=cell(q(e+24))
  units=[]
+ objects=[]
  eggs=[]
  for t in items(q(q(b+96)+24)):
   cls=kind(t)
-  if cls=='Obstacle':add_egg(eggs,t,sides)
-  if cls!='Unit':continue
+  if cls!='Unit':
+   if kind(q(t+32))=='String':
+    obj=spell_object(t,sides,own)
+    if obj:objects.append(obj)
+    elif cls=='Obstacle':add_egg(eggs,t,sides)
+   continue
   sid=q(t+32)
   if kind(sid)!='String':continue
   code=read(sid+20,2*min(128,uint(sid+16))).decode('utf-16le')
@@ -64,7 +83,7 @@ def snapshot(b,own=None):
  queue=q(b+192)
  def ids(off):return [uint(t+52) for t in items(q(queue+off)) if kind(t)=='Unit']
  active=q(q(b+184)+72)
- return dict(heroes=[hero_state(s) if own is None or i==0 else None for i,s in enumerate(sides)],size=[w,h],eggs=eggs,units=units,active=uint(active+52) if kind(active)=='Unit' else None,
+ return dict(heroes=[hero_state(s) if own is None or i==0 else None for i,s in enumerate(sides)],size=[w,h],eggs=eggs,objects=objects,units=units,active=uint(active+52) if kind(active)=='Unit' else None,
              queue=ids(40),secondary_queue=ids(48))
 class Tracker:
  def __init__(self,folder):
@@ -99,6 +118,10 @@ class Tracker:
      self.field_saved=True
    own=(self.session_info or {}).get('battle_side')
    frame=snapshot(self.b,own)
+   if not hasattr(self,'laws'):
+    from adventure import battle_laws
+    self.laws=battle_laws(self.world)
+   frame['laws']=self.laws
    hero=(frame['heroes'] or [None])[0]
    if hero and self.session_info:
     if self.gear is None:

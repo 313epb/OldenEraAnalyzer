@@ -131,11 +131,35 @@ def restore_urgo(f):
         if i in (0,1):u['stats']['tier']=6+i
         if i==8:u['stats'].update(tier_threshold=6,tier_bonus=.5)
 
+def mark_summons(frames):
+    if not frames:return
+    original={u['uid'] for u in frames[0]['units']}
+    ordered=set()
+    for f in frames:
+        ordered.update(f.get('queue') or ())
+        ordered.update(f.get('secondary_queue') or ())
+        ordered.add(f.get('active'))
+        summoned=[u['uid'] for u in f['units'] if u['uid'] not in original and
+                  u.get('placement') is None and u.get('cell') and number(u)]
+        if summoned:
+            f['summoned']=summoned
+            f['pending_summons']=[uid for uid in summoned if uid not in ordered]
+
+def initiative_entries(frame,units):
+    seen=set()
+    for title,ids in [('Ход',[frame.get('active')]),('Далее',frame.get('queue')),
+                      ('Ждут',frame.get('secondary_queue')),('Призыв',frame.get('pending_summons'))]:
+        for uid in ids or ():
+            if uid in seen or uid not in units or number(units[uid])==0:continue
+            seen.add(uid)
+            yield title,uid
+
 class Replay:
     def __init__(self,folder):
         self.folder=folder
         self.note=NOTES.get(folder.name,'Расчётная модель • базовые атаки')
         self.frames=records(folder/'positions.jsonl')
+        mark_summons(self.frames)
         self.log=lines(folder/'recovered.txt') or lines(folder/'battle.txt')
         self.events=records(folder/'events.jsonl')
         self.energy=records(folder/'energy.jsonl')

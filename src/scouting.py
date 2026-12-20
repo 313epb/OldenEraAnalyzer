@@ -300,7 +300,8 @@ def movements(records,day):
                     if k in old and (used:=map_casts(old[k],h,day)):casts[k]=used
             actor=next(iter(casts),None) or switched or r.get('active')
             if actor not in heroes:actor=next(iter(heroes),None)
-            changed=actor is not None and (r.get('banks')!=prev.get('banks') or switched is not None)
+            law_change=r.get('laws')!=prev.get('laws')
+            changed=actor is not None and (law_change or r.get('banks')!=prev.get('banks') or switched is not None)
             for k,h in heroes.items():
                 if k not in old:continue
                 moved=old[k]['node']!=h['node']
@@ -310,6 +311,7 @@ def movements(records,day):
                     if runs:runs[-1]['end']=i
                     runs.append(dict(hero=k,start=i,end=i+1,path=[old[k]['node']]))
                     if event:runs[-1]['event']=True
+                    if law_change and k==actor:runs[-1]['law_change']=True
                     if k in casts:runs[-1]['casts']=casts[k]
                 if moved:runs[-1]['path'].append(h['node'])
         if runs:runs[-1]['end']=i+1
@@ -407,6 +409,8 @@ class Scouting:
         heading=tk.Frame(right,bg=PANEL)
         heading.pack(fill='x',padx=12,pady=(10,3))
         from hero_doll import control_icon,SpellBook
+        from hero_doll import Laws
+        self.laws=Laws(heading,button)
         self.book=SpellBook(parent,self.icons)
         self.book_button=button(heading,'Книга магии',self.open_book)
         self.doll_button=button(heading,'Кукла',lambda:self.pinned_doll.hide() if self.pinned_doll.win else self.open_doll(self.key),GOLD)
@@ -609,6 +613,7 @@ class Scouting:
             self.info.config(text='Откройте локальную партию для записи')
             self.update_important([])
             self.book.hide()
+            self.laws.update(None)
             self.book_button.config(state='disabled')
             self.doll_button.config(state='disabled')
             self.hero.config(text='Герои',image='')
@@ -838,6 +843,7 @@ class Scouting:
         run=self.runs[i-1] if i and not self.overview else None
         start,stop=self.day_start,self.day_stop
         end=stop if self.overview else run['end'] if run else start+1
+        self.laws.update(self.records[end-1].get('laws'))
         left=run['start'] if run else start
         if end not in self.cache:
             if len(self.cache)>=16:self.cache.pop(next(iter(self.cache)))
@@ -910,7 +916,7 @@ class Scouting:
             self.list.selection_set(self.key)
             self.list.see(self.key)
         desc='Весь ход' if self.overview else f'Этап {i} / {len(self.runs)}' if i else 'Начало хода'
-        detail='✦ '+spell_title(self.current_cast) if self.current_cast else f'+{len(self.new_cells)} клеток'
+        detail='Законы фракции' if run and run.get('law_change') else '✦ '+spell_title(self.current_cast) if self.current_cast else f'+{len(self.new_cells)} клеток'
         if self.network:detail='Свои взаимодействия'
         self.progress.config(text=f'{desc}   ·   {detail}')
         self.info.config(text=f"{self.records[0]['title']}   /   День {self.day}    ·    Разведано {len(self.seen)} из {len(self.zone)}  ({len(self.seen)/max(1,len(self.zone)):.1%})")

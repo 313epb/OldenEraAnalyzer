@@ -175,7 +175,12 @@ class App:
         self.hint.pack(fill='x',padx=12,pady=8)
         self.tabs.bind('<<NotebookTabChanged>>',self.tab_hint)
         left=line(w);left.pack(fill='both',expand=True,padx=14)
-        self.title=label(left,'',INK,15,True);self.title.pack(fill='x',padx=16,pady=(10,0))
+        from hero_doll import Laws
+        header=line(left)
+        header.pack(fill='x',padx=16,pady=(8,0))
+        self.laws=Laws(header,button)
+        self.title=label(header,'',INK,15,True)
+        self.title.pack(side='left',fill='x',expand=True)
         self.scouting.doll.bind(self.title,lambda e:self.battle_hero())
         self.sub=label(left,'',DIM,10);self.sub.pack(fill='x',padx=16,pady=4)
         board_rim=framed(left)
@@ -492,6 +497,7 @@ class App:
             for canvas in (self.board,self.queue):canvas.delete('all')
             for widget in self.badges:widget.pack_forget()
             for widget in (self.sub,self.event,self.stats,self.detail,self.progress,self.hint):widget.config(text='')
+            self.laws.update(None)
             self.title.config(text='Нет записанных боёв')
             if self.ai_window:self.ai_window.win.destroy();self.ai_window=None
         self.status.config(text='Бой перемещён в корзину')
@@ -687,6 +693,7 @@ class App:
     def show(self):
         if self.sections.index('current')==1:self.scouting.doll.hide()
         r=self.r;f=self.f=r.frame(self.idx)
+        self.laws.update(f.get('laws'))
         self.tab_hint()
         self.units={u['uid']:u for u in f['units']}
         self.pick=f.get('active');self.highlight=None
@@ -837,6 +844,21 @@ class App:
                 if cell in self.tiles:
                     b.itemconfigure(self.tiles[cell],fill='#214652' if cell in reach else '#192a3a')
         self.reach=reach
+        spells={'magic_space_trap_jaws':('space_5_magic_trap_jaws','Сферы','#503879'),
+                'magic_space_trap_snare':('space_15_magic_trap_snare','Силки','#214974'),
+                'magic_primal_wall_of_flame':('primal_7_magic_wall_of_flame','Огонь','#8a3622'),
+                'crystal_crown':('primal_5_magic_crystal_crown','Кристалл','#206175'),
+                'cave_in_obstacle':('primal_8_magic_cave_in','Завал','#604432')}
+        for obj in f.get('objects',()):
+            spec=next((v for k,v in spells.items() if obj['sid'].startswith(k)),None)
+            if not spec:continue
+            code,caption,bg=spec
+            x,y=center(obj['cell'])
+            edge={0:BLUE,1:RED}.get(obj['side'],GOLD)
+            hexagon(x,y,R-1,bg,edge,2)
+            icon=self.scouting.icons.get(code,max(12,int(R*1.25)))
+            if icon:b.create_image(x,y-R*.14,image=icon)
+            b.create_text(x,y+R*.53,text=caption,fill=INK,font=('Segoe UI',max(6,int(R*.24)),'bold'))
         for egg in f.get('eggs',[]):
             x,y=center(egg['cell'])
             edge=BLUE if egg['side']==0 else RED
@@ -873,6 +895,8 @@ class App:
             icon=self.icon(u['unit'],R*1.52)
             if icon:b.create_image(x,y-.10*R,image=icon)
             else:b.create_text(x,y-R*.13,text=f'#{uid}',fill=c,font=('Segoe UI',9,'bold'))
+            if uid in f.get('summoned',()):
+                b.create_text(x-R*.59,y-R*.45,text='✦',fill=GOLD,font=('Segoe UI',max(9,int(R*.52)),'bold'))
             value=str(number(u)) if number(u)!=None else '?'
             hp=u.get('top_hp')
             maximum=(u.get('stats') or {}).get('hp')
@@ -932,14 +956,8 @@ class App:
         if not self.r or not hasattr(self,'f'):return
         f=self.f
         active=f.get('active')
-        groups=[('Ход',[active]),('Далее',f.get('queue')),('Ждут',f.get('secondary_queue'))]
-        seen=set()
-        entries=[]
-        for title,ids in groups:
-            for uid in ids or ():
-                if uid in seen or uid not in self.units or number(self.units[uid])==0:continue
-                seen.add(uid)
-                entries.append((title,uid))
+        from replay import initiative_entries
+        entries=list(initiative_entries(f,self.units))
         width=q.winfo_width()
         groups_count=len({t for t,_ in entries})
         step=max(38,min(56,(width-14-10*groups_count)//max(1,len(entries))))
@@ -974,6 +992,7 @@ class App:
             q.create_text(x+8,y+7,text=initiative,fill=BG if uid==active else INK,font=('Segoe UI',8,'bold'),tags=tag)
             q.create_rectangle(x+size-min(size,6+7*len(count)),bottom-13,x+size,bottom,fill=color,outline='',tags=tag)
             q.create_text(x+size-3,bottom-7,anchor='e',text=count,fill=BG,font=('Segoe UI',8,'bold'),tags=tag)
+            if uid in f.get('summoned',()):q.create_text(x+7,bottom-7,text='✦',fill=GOLD,font=('Segoe UI',11,'bold'),tags=tag)
             if waiting:q.create_text(x+size-2,y+7,anchor='e',text='Ⅱ',fill=GOLD,font=('Segoe UI',9,'bold'),tags=tag)
             x+=step
         q.configure(scrollregion=(0,0,max(width,x),86))

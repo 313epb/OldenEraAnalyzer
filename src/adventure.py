@@ -140,6 +140,27 @@ def map_magic(hero):
             used[key]=[count,day]
     return used,world
 
+def side_laws(side):
+    try:
+        table=q(side+96)
+        if name(q(table))!='DataFractionLaws':return None
+        levels={}
+        for law in items(q(table+24),limit=128):
+            level,applied=struct.unpack('<iB',read(law+32,5))
+            if level>0 and applied:
+                if name(q(law))!='DataFractionLaw':return None
+                sid=string(q(law+16))
+                if not sid.startswith('fraction_law_'):return None
+                levels[sid]=level
+        return dict(levels=levels,spent=integer(table+32))
+    except (ValueError,struct.error,OSError):return None
+
+def battle_laws(world):
+    from fairplay import require_play
+    require_play(world)
+    sides=q(world+32)
+    return side_laws(q(q(sides+32)+32+8*player_index(sides)))
+
 def snapshot(d):
     from fairplay import require_play
     require_play(d)
@@ -184,7 +205,7 @@ def snapshot(d):
     resources=struct.unpack('<7Q',read(q(side+48)+16,56))
     res={key:integer(p+24) for key,p in zip(
         ('gold','wood','ore','gemstones','crystals','mercury','dust'),resources)}
-    return dict(day=integer(d+152),w=w,h=h,heroes=heroes,res=res,
+    return dict(day=integer(d+152),w=w,h=h,heroes=heroes,res=res,laws=side_laws(side),
                 active=str(active),battle=bool(read(side+300,1)[0])),mask
 
 def capture(resume=None):

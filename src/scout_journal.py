@@ -38,7 +38,7 @@ def unpack_payload(row):
 
 
 SCOUT_FIELDS=('zone_runs','new','new_runs','heroes','changes','guards')
-BATTLE_FIELDS=('heroes','units','unit_changes','options','predictions')
+BATTLE_FIELDS=('heroes','laws','objects','units','unit_changes','options','predictions')
 MAP_FIELDS=('roads','objects','blocked','mirrored','rocks','heights','ramps','guards','stock','visits')
 PAYLOAD_KEYS=frozenset(SCOUT_FIELDS+BATTLE_FIELDS+MAP_FIELDS)
 
@@ -92,6 +92,7 @@ def encode(row,previous=None):
         runs=pack_cells(cells) if len(cells)>=12 else None
         if runs and len(runs)+2<len(cells):data['new_runs']=runs
         else:data['new']=cells
+    if row.get('laws')!=previous.get('laws'):data['laws']=row.get('laws')
     if row.get('banks')!=previous.get('banks'):
         old_banks=previous.get('banks',{})
         data['checked']={k:v for k,v in row.get('banks',{}).items() if old_banks.get(k)!=v}
@@ -132,6 +133,7 @@ def decode(data,previous=None):
     roster=data.pop('roster',None)
     row={k:previous[k] for k in ('battle','active','res','w','h','heroes')}
     row['new']=[]
+    if 'laws' in previous:row['laws']=previous['laws']
     if 'banks' in previous:row['banks']=previous['banks']
     if 'checked' in data:row['banks']={**row.get('banks',{}),**data.pop('checked')}
     row.update(data)
@@ -222,7 +224,8 @@ def recover_turn(path,session,state,visible,*,local_seed=None):
     if not previous or previous['day']>state['day'] or not seen<=visible:return
     if any(previous[key]!=state[key] for key in ('w','h')):return
     if local_seed is not None and (seen!=visible or any(previous.get(k)!=v for k,v in state.items())):return
-    saved={key:previous[key] for key in state}
+    saved={key:previous[key] for key in state if key!='laws'}
+    if 'laws' in state:saved['laws']=previous.get('laws')
     saved['banks']=previous.get('banks',{})
     return saved,seen,guards
 
