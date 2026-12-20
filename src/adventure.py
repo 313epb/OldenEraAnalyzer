@@ -59,14 +59,21 @@ def game_seed(d):
     check(name(q(settings))=='GameStartInfo')
     return str(integer(settings+16))
 
-def find(day,seed=None):
+def find(day,seed=None,*,preparing=False,hint=None):
     cache=ROOT.parent/'adventure-session.json'
     def current(d):
         from fairplay import allowed
         return valid(d) and (network_owner() is None or allowed(d)) and (not day or integer(d+152)==day) and (not seed or game_seed(d)==seed)
+    def remember(d):
+        try:cache.write_text(json.dumps(dict(pid=pid,address=d)),encoding='utf8')
+        except OSError:pass
+        return d
     try:
-        hint=json.loads(cache.read_bytes())
-        if hint['pid']==pid and current(hint['address']):return hint['address']
+        if hint and current(hint):
+            from fairplay import allowed
+            if allowed(hint):return remember(hint)
+        saved=json.loads(cache.read_bytes())
+        if saved['pid']==pid and current(saved['address']):return saved['address']
     except (OSError,ValueError,TypeError,KeyError,struct.error):pass
     m=meta()
     if not m:return
@@ -75,14 +82,21 @@ def find(day,seed=None):
     def ptr(key):return m+off+data.index(b'\0'+key+b'\0')+1
     pattern=struct.pack('<QQ',ptr(b'Data'),ptr(b'Hex.Session.Data'))
     blocks=[(a,s) for a,s,k,p in regions() if k==131072 and p==4]
-    for ref in matches(pattern,sorted(blocks,key=lambda x:abs(x[1]-268435456)),startup=True):
+    classes=blocks
+    if preparing:
+        # Keep speculative work bounded while Unity builds the world.
+        classes=[t for t in blocks if abs(t[1]-(256<<20))<=65536]
+        blocks=[t for t in blocks if not heap_priority(t[1])]
+    for ref in matches(pattern,sorted(classes,key=lambda x:abs(x[1]-268435456)),startup=True):
         cls=ref-16
         if name(cls)!='Data':continue
         for d in matches(struct.pack('<Q',cls),sorted(blocks,key=lambda x:(heap_priority(x[1]),-x[0])),startup=True):
-            if current(d):
-                try:cache.write_text(json.dumps(dict(pid=pid,address=d)),encoding='utf8')
-                except OSError:pass
-                return d
+            try:
+                if not current(d):continue
+            except (OSError,ValueError,struct.error):
+                continue
+            if preparing:return d
+            return remember(d)
 
 def zone(d,seen):
     areas=[set(items(q(a+32),'i',1000000)) for a in items(q(q(d+56)+16))]
@@ -180,18 +194,42 @@ def capture(resume=None):
     try:record_session(resume)
     finally:game_process.kernel.CloseHandle(lease)
 
+def prepare_local(monitor,s):
+    # No snapshot, journal or cache writes until the normal recording gate opens.
+    seed,generation=s.seed,s.generation
+    hint=None
+    attempts=0
+    retry=time.monotonic()+2
+    while monitor.session is s and s.generation==generation and s.seed==seed and s.local and not s.network:
+        if s.can_record():return True,hint
+        if not s.can_prepare_local():break
+        if not hint and attempts<3 and time.monotonic()>=retry:
+            attempts+=1
+            try:hint=find(None,seed,preparing=True)
+            except (OSError,ValueError,struct.error):pass
+            retry=time.monotonic()+1
+        else:
+            time.sleep(.01 if s.ready else .08)
+        monitor.read()
+    return False,None
+
 def record_session(resume=None):
     ROOT.mkdir(parents=True,exist_ok=True)
     monitor=Monitor()
     monitor.read()
     s=monitor.session
-    if not s or not s.can_record():return
+    if not s:return
+    hint=None
+    if not s.can_record():
+        if not s.can_prepare_local():return
+        ready,hint=prepare_local(monitor,s)
+        if not ready:return
     from fairplay import bind_session
     bind_session(s)
     owner=network_owner()
     seed=s.seed
     generation=s.generation
-    d=find(s.day,seed)
+    d=find(s.day,seed,hint=hint) if hint else find(s.day,seed)
     from fairplay import require_play
     if not d and owner is not None:raise SystemExit(24)
     require_play(d)

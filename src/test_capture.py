@@ -18,6 +18,55 @@ class CaptureTest(unittest.TestCase):
             list(a.matches(b'12345678',[(i,1 << 20) for i in range(65)],startup=True))
             pause.assert_called_once_with(0)
 
+    def test_startup_records_initial_cell_before_immediate_move(self):
+        import json
+        from campaigns import Session
+        from scout_journal import decode,unpack_payload
+        s=Session(Path('20.12.26-15.18.39-log.txt'))
+        for line in ('[GameLoading] Start loading','[Config] StartInfo:','play: Local',
+                     'mySides: [0]','showLastDayMode: False','settings: { RandomSeed: 123 }'):
+            s.feed(line)
+        self.assertTrue(s.can_prepare_local())
+        self.assertFalse(s.can_record())
+        spec=importlib.util.spec_from_file_location('early_adventure',Path(__file__).with_name('adventure.py'))
+        with TemporaryDirectory() as tmp,patch.dict(sys.modules,{'oe_log':Mock(pid=1),'fairplay':Mock()}):
+            a=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(a)
+            sys.modules['fairplay'].network_owner.return_value=None
+            a.ROOT=Path(tmp)/'scouting'
+            monitor=Mock(session=s)
+            a.Monitor=Mock(return_value=monitor)
+            a.find=Mock(return_value=17)
+            a.zone=Mock(return_value=[])
+            a.game_seed=Mock(return_value='123')
+            transitions=iter([None,'[GameLoading] All players ready','Start new day: 1'])
+            def refresh():
+                line=next(transitions,None)
+                if line:
+                    self.assertFalse(list(a.ROOT.glob('*.jsonl')))
+                    s.feed(line)
+            monitor.read.side_effect=refresh
+            def frame(node):
+                return dict(day=1,w=3,h=1,heroes={'2':{'node':node}},active='2',res={'gold':10},battle=False),bytes([1,1,1])
+            a.snapshot=Mock(side_effect=[frame(0),frame(1),StopIteration])
+            with patch.object(a.threading,'Thread'),patch.object(a.time,'sleep'),patch.object(a.time,'monotonic',side_effect=iter(range(0,100,3))):
+                with self.assertRaises(StopIteration):a.record_session()
+            self.assertEqual(a.find.call_args_list,[unittest.mock.call(None,'123',preparing=True),unittest.mock.call(1,'123',hint=17)])
+            state=None
+            nodes=[]
+            for line in next(a.ROOT.glob('*.jsonl')).read_bytes().splitlines():
+                state=decode(unpack_payload(json.loads(line)),state)
+                nodes.append(state['heroes']['2']['node'])
+            self.assertEqual(nodes,[0,1])
+            s.day=None
+            monitor.read.side_effect=lambda:s.feed('[GameLoading] Start loading')
+            self.assertEqual(a.prepare_local(monitor,s),(False,None))
+            s.feed('play: Net')
+            s.feed('settings: { RandomSeed: 456 }')
+            s.feed('mySides: [0]')
+            s.feed('showLastDayMode: False')
+            self.assertFalse(s.can_prepare_local())
+
     def test_tracker_writes_complete_field_once(self):
         import json
         spec=importlib.util.spec_from_file_location('positions_test',Path(__file__).with_name('positions.py'))

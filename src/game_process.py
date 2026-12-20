@@ -90,7 +90,9 @@ def connect():
     monitor.since=identity[1]/10000000-11644473600-2
     monitor.read()
     session=monitor.session
-    if not session or not session.can_record():
+    preparing=(session and session.can_prepare_local()
+               and os.getenv('OE_PREPARE_LOCAL')==session.seed)
+    if not session or not (session.can_record() or preparing):
         raise RuntimeError('Не удалось подтвердить свою сторону')
     if session.network:
         if os.getenv('OE_NET_OWNER')!=str(session.side) or os.getenv('OE_NET_SEED')!=session.seed:
