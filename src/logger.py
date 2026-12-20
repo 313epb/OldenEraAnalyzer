@@ -15,6 +15,8 @@ sys.path.insert(0,str(ICONS.parent/'.viewer_deps'))
 from PIL import Image,ImageTk
 from replay import Replay,archive,ROOT,URGO,name,number,labels
 
+IMPORTED_BATTLES=DATA/'Imports'/'Battles'
+
 def game_heading(meta):
     key=meta.get('key','')
     if key and 'heroSid' not in meta:
@@ -72,6 +74,16 @@ class App:
         side.pack(side='left',fill='y',padx=(10,0),pady=8)
         self.selection_key=None
         self.selected_node=None
+        self.source_keys={}
+        self.source_bar=line(side)
+        self.source_bar.pack(fill='x',padx=8,pady=(8,0))
+        self.sources=[]
+        for i,title in enumerate(('Мои партии','Импортированные')):
+            btn=button(self.source_bar,title,lambda imported=bool(i):self.switch_source(imported))
+            btn.config(padx=4,pady=5)
+            btn.pack(side='left',expand=True,fill='x',padx=1)
+            self.sources.append(btn)
+        self.compare=button(side,'',self.compare_side,BLUE)
         self.day_battles={}
         self.last_battle={}
         self.sections=ttk.Notebook(w)
@@ -266,12 +278,51 @@ class App:
             self.tree.set_children(parent,*children)
         self.tree_view=None
 
+    def opposite(self,any_day=False):
+        if not self.selection_key:return
+        game,p,day=self.selection_key
+        if not p:return
+        scout=self.scouting
+        owner=scout.library_for(p).index[p]['owner']
+        if owner is None:return
+        for other in self.day_nodes:
+            g,path,n=other
+            if not path or g[:2]!=game[:2] or g==game or (not any_day and n!=day):continue
+            side=scout.library_for(path).index[path]['owner']
+            if side is not None and owner!=side:return other
+
+    def compare_side(self):
+        key=self.opposite()
+        if key:self.show_source(key)
+
+    def show_source(self,key):
+        self.follow=False
+        self.stop()
+        self.scouting.stop()
+        self.sections.select(0 if key[1] else 1)
+        self.select_context(key)
+
+    def switch_source(self,imported):
+        if self.selection_key and (len(self.selection_key[0])>2)==imported:return
+        target=self.source_keys.get(imported)
+        if target not in self.day_nodes:target=None
+        if not target and self.selection_key:
+            game,_,day=self.selection_key
+            candidates=[k for k in self.day_nodes if k[1] and k[0][:2]==game[:2] and (len(k[0])>2)==imported]
+            if candidates:target=min(candidates,key=lambda k:abs(k[2]-day))
+        if target not in self.day_nodes:
+            target=next((k for k in self.day_nodes if (len(k[0])>2)==imported),None)
+        if target:self.show_source(target)
+        elif imported:self.read_game()
+
     def sync_sidebar(self):
         key=self.selection_key
         if key not in self.day_nodes:return
         combat=self.sections.index('current')==1
         day=self.day_nodes[key]
-        view=day if combat else 'days'
+        imported=len(key[0])>2
+        self.source_keys[imported]=key
+        view=day if combat else ('days',imported)
         if self.tree_view!=view:
             self.restore_tree()
             if combat:
@@ -282,10 +333,22 @@ class App:
                     self.tree.item(child,open=True)
                     child=parent
             else:
+                self.tree.set_children('',*(node for game,node in self.scouting.groups.items() if (len(game)>2)==imported))
                 for leaf in self.day_nodes.values():
                     self.tree.set_children(leaf)
             self.tree_view=view
             self.scouting.archive_heading.config(text='БОИ ЗА ДЕНЬ' if combat else 'ПРОХОЖДЕНИЯ')
+        for i,btn in enumerate(self.sources):
+            active=bool(i)==imported
+            btn.config(bg=EDGE if active else TILE,fg=GOLD if active else DIM,
+                       state='normal' if i or any(len(g)==2 for g in self.scouting.groups) else 'disabled')
+        if not combat and self.opposite(any_day=True):
+            paired=self.opposite()
+            title='←  Моя разбежка' if imported else 'Разбежка соперника  →'
+            if not paired:title='Нет моей записи' if imported else 'Нет записи соперника'
+            self.compare.config(text=title+f'    ·    День {key[2]}',state='normal' if paired else 'disabled',disabledforeground=DIM)
+            self.compare.pack(before=self.scouting.archive_heading,fill='x',padx=9,pady=(5,0))
+        else:self.compare.pack_forget()
         if combat:
             node=self.battle_nodes.get(self.last_battle.get(key))
             self.selected_node=node if node and self.contexts[node]==key else day
@@ -331,8 +394,8 @@ class App:
             self.branches={}
             by_day={}
             for (p,n),leaf in scout.leaves.items():
-                info=scout.library.index[p]
-                game=info['game']
+                info=scout.library_for(p).index[p]
+                game=info['game']+(('import',) if p.parent==scout.imports.root else ())
                 key=game,p,n
                 by_day.setdefault((game,n),[]).append(key)
                 self.day_nodes[key]=leaf
@@ -343,13 +406,16 @@ class App:
                 self.contexts[row]=key
                 self.contexts.setdefault(scout.groups[game],key)
             for d,(_,meta,title) in self.battle_rows.items():
-                game=meta['title'],str(meta['seed'])
+                game=(meta['title'],str(meta['seed']))
+                if d.parent==IMPORTED_BATTLES:game+=('import',)
                 day=meta.get('day')
                 try:start=datetime.fromisoformat(meta['start']).timestamp()
                 except (KeyError,ValueError,TypeError,OSError,OverflowError):start=None
                 matches=[]
                 for candidate in by_day.get((game,day),()):
-                    lo,hi=scout.library.index[candidate[1]]['intervals'][day]
+                    info=scout.library_for(candidate[1]).index[candidate[1]]
+                    if info['owner']!=meta.get('owner'):continue
+                    lo,hi=info['intervals'][day]
                     if start is not None and lo<=start<=hi:
                         matches.append(candidate)
                 key=matches[0] if matches else (game,None,day)
@@ -398,6 +464,7 @@ class App:
                 if key:self.select_context(key,load_battle=False)
                 else:
                     self.selection_key=None
+                    self.compare.pack_forget()
                     self.missing(0,'В архиве нет записей')
                     self.missing(1,'В архиве нет записей')
             if scout.records and self.selection_key and self.selection_key[1]==scout.path:
@@ -494,7 +561,7 @@ class App:
         if not messagebox.askyesno('Удалить бой?',f"{metadata(d)['title']} · День {metadata(d)['day']} · {title}\n{d.name}\n\nПереместить бой в корзину Logger? Его можно восстановить.",parent=self.w,default='no'):return
         if recording() or d not in self.dirs:return
         index=self.dirs.index(d)
-        if not self.move_battle(d,ROOT/'Trash'):return
+        if not self.move_battle(d,d.parent/'Trash'):return
         self.stop()
         key=self.selection_key
         self.scan()
@@ -517,7 +584,7 @@ class App:
     def move_battle(self,d,dest):
         try:
             dest.mkdir(exist_ok=True)
-            if not d.name.startswith('Direct-') or d.is_symlink() or d.resolve().parent!=d.parent.resolve() or {d.parent.resolve(),dest.resolve()}!={ROOT.resolve(),ROOT.resolve()/'Trash'}:
+            if not d.name.startswith('Direct-') or d.is_symlink() or d.resolve().parent!=d.parent.resolve() or not any({d.parent.resolve(),dest.resolve()}=={root.resolve(),root.resolve()/'Trash'} for root in (ROOT,IMPORTED_BATTLES)):
                 raise OSError('Недопустимый путь записи')
             if (dest/d.name).exists():raise FileExistsError('Запись с таким именем уже существует')
             d.rename(dest/d.name)
@@ -537,7 +604,9 @@ class App:
             initialfile=f'OldenEra-{game[1]}.zip',defaultextension='.zip',filetypes=[('ZIP','*.zip')])
         if not path:return
         try:
-            export_game(path,game,self.scouting.library,self.battle_rows)
+            imported=len(game)>2
+            library=self.scouting.imports if imported else self.scouting.library
+            export_game(path,game[:2],library,{d:v for d,v in self.battle_rows.items() if (d.parent==IMPORTED_BATTLES)==imported})
         except Exception as err:
             messagebox.showerror('Ошибка экспорта',str(err),parent=self.w)
             return
@@ -547,16 +616,16 @@ class App:
         path=filedialog.askopenfilename(parent=self.w,title='Импорт партии',filetypes=[('ZIP','*.zip')])
         if not path:return
         try:
-            game,count=import_game(path,self.scouting.library.root,ROOT)
+            game,count=import_game(path,self.scouting.imports.root,IMPORTED_BATTLES)
+            self.follow=False
             self.scan()
-            node=self.scouting.groups.get(game)
+            node=self.scouting.groups.get(game+('import',))
             if node:
-                self.sections.select(0)
-                self.select_context(self.contexts[node],node,load_battle=False)
+                paired=self.opposite()
+                if paired and paired[0]==game+('import',):self.show_source(paired)
+                else:self.show_source(self.contexts[node])
                 self.tree.item(node,open=True)
-                self.tree.selection_set(node)
-                self.tree.focus(node)
-                self.tree.see(node)
+                self.tree.see(self.selected_node)
         except Exception as err:
             messagebox.showerror('Ошибка импорта',str(err),parent=self.w)
             return
@@ -566,16 +635,19 @@ class App:
     def trash_menu(self):
         if hasattr(self,'trash_popup'):self.trash_popup.destroy()
         menu=self.trash_popup=tk.Menu(self.w,tearoff=False,bg=TILE,fg=INK)
+        imported=self.selection_key and len(self.selection_key[0])>2
+        library=self.scouting.imports if imported else self.scouting.library
+        root=IMPORTED_BATTLES if imported else ROOT
         def restore_attempt(index):
-            self.scouting.library.restore(index)
+            library.restore(index)
             self.scouting.refresh()
-        if self.scouting.library.trash:
+        if library.trash:
             menu.add_command(label='Восстановить разбежку',state='disabled')
-            for i,item in reversed(list(enumerate(self.scouting.library.trash))):
+            for i,item in reversed(list(enumerate(library.trash))):
                 menu.add_command(label=item['title'],command=lambda i=i:restore_attempt(i))
             menu.add_separator()
         menu.add_command(label='Восстановить бой',state='disabled')
-        for d in sorted((ROOT/'Trash').glob('Direct-*'),reverse=True):
+        for d in sorted((root/'Trash').glob('Direct-*'),reverse=True):
             if not d.is_dir():continue
             meta=metadata(d)
             stamp=d.name
@@ -585,7 +657,7 @@ class App:
         menu.tk_popup(*self.w.winfo_pointerxy())
 
     def restore_battle(self,d):
-        if self.move_battle(d,ROOT):
+        if self.move_battle(d,d.parent.parent):
             self.scan();self.open_scout_battle(ROOT/d.name)
             self.status.config(text='Бой восстановлен')
 
@@ -598,7 +670,8 @@ class App:
             self.go(self.r.at_event(n))
     def scan(self,folders=None):
         rows={}
-        for d in archive() if folders is None else folders:
+        local=archive() if folders is None else folders
+        for d in [*local,*sorted(IMPORTED_BATTLES.glob('Direct-*'),reverse=True)]:
             positions=d/'positions.jsonl'
             try:stamp=positions.stat()
             except OSError:continue
@@ -1045,9 +1118,9 @@ class App:
 
     def latest(self):
         self.scan()
-        if self.dirs:
-            self.follow=True
-            if (self.dirs[0]/'positions.jsonl').exists():self.load(self.dirs[0],live=True)
+        imported=bool(self.selection_key and len(self.selection_key[0])>2)
+        latest=next((d for d in self.dirs if (d.parent==IMPORTED_BATTLES)==imported),None)
+        if latest:self.load(latest,initial=True,live=not imported)
     def capture(self):
         if self.auto:
             self.auto=False
@@ -1267,7 +1340,7 @@ class App:
             if active_path and active_path in self.scouting.library.index:
                 text='● Запись' if not session.network else f'● Сеть · Сторона {session.side+1} · День {session.day}'
                 self.scouting.active_path=active_path
-                if previous!=active_path and self.sections.index('current')==0 and self.scouting.overview:
+                if previous!=active_path and self.sections.index('current')==0 and self.scouting.overview and not (self.selection_key and len(self.selection_key[0])>2):
                     info=self.scouting.library.index[active_path]
                     key=info['game'],active_path,max(info['days'])
                     if key in self.day_nodes:self.select_context(key)
@@ -1325,7 +1398,7 @@ class App:
             if self.auto and active and not self.proc and active['key'] not in self.done and time.monotonic()>=self.retry:
                 self.begin(active)
             if self.follow and self.dirs:
-                d=self.watching if self.proc else self.dirs[0]
+                d=self.watching if self.proc else next((d for d in self.dirs if d.parent==ROOT),None)
                 if d and (d/'positions.jsonl').exists():
                     stamp=(d,*[(d/n).stat().st_size if (d/n).exists() else 0 for n in ('positions.jsonl','battle.txt')])
                     if stamp!=self.stamp:

@@ -35,6 +35,7 @@ class Library:
                         unpack_payload(r)
                         info['game']=(r['title'],str(r.get('seed') or p.stem))
                         info['time']=datetime.fromtimestamp(r['time']).strftime('%d.%m  %H:%M:%S')
+                        info['owner']=r.get('owner')
                         info['faction']=faction(r.get('fractionSid'))
                         hero=r.get('heroSid')
                         if not hero and r['day']<=1 and len(r.get('heroes',{}))==1:
