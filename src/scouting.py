@@ -300,8 +300,11 @@ def movements(records,day):
                     if k in old and (used:=map_casts(old[k],h,day)):casts[k]=used
             actor=next(iter(casts),None) or switched or r.get('active')
             if actor not in heroes:actor=next(iter(heroes),None)
+            stat_change=next((k for k,h in heroes.items() if k in old and h.get('stats') is not None
+                              and old[k].get('stats') is not None and h['stats']!=old[k]['stats']),None)
+            if stat_change and not switched and not casts:actor=stat_change
             law_change=r.get('laws')!=prev.get('laws')
-            changed=actor is not None and (law_change or r.get('banks')!=prev.get('banks') or switched is not None)
+            changed=actor is not None and (law_change or stat_change or r.get('banks')!=prev.get('banks') or switched is not None)
             for k,h in heroes.items():
                 if k not in old:continue
                 moved=old[k]['node']!=h['node']
@@ -312,6 +315,7 @@ def movements(records,day):
                     runs.append(dict(hero=k,start=i,end=i+1,path=[old[k]['node']]))
                     if event:runs[-1]['event']=True
                     if law_change and k==actor:runs[-1]['law_change']=True
+                    if stat_change==k:runs[-1]['stat_change']=True
                     if k in casts:runs[-1]['casts']=casts[k]
                 if moved:runs[-1]['path'].append(h['node'])
         if runs:runs[-1]['end']=i+1
@@ -923,6 +927,7 @@ class Scouting:
             self.list.see(self.key)
         desc='Весь ход' if self.overview else f'Этап {i} / {len(self.runs)}' if i else 'Начало хода'
         detail='Законы фракции' if run and run.get('law_change') else '✦ '+spell_title(self.current_cast) if self.current_cast else f'+{len(self.new_cells)} клеток'
+        if run and run.get('stat_change') and not self.current_cast and not run.get('law_change'):detail='Характеристики героя'
         if self.network:detail='Свои взаимодействия'
         self.progress.config(text=f'{desc}   ·   {detail}')
         self.info.config(text=f"{self.records[0]['title']}   /   День {self.day}    ·    Разведано {len(self.seen)} из {len(self.zone)}  ({len(self.seen)/max(1,len(self.zone)):.1%})")

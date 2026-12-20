@@ -201,6 +201,22 @@ def match_path(root,session):
             if isinstance(header,dict) and same_match(header,session):return path
         except (OSError,ValueError,TypeError):continue
 
+def same_snapshot(previous,state):
+    # Derived stats can still be loading when the recorder reconnects.
+    for key,value in state.items():
+        if key!='heroes':
+            if previous.get(key)!=value:return False
+            continue
+        roster=previous.get('heroes',{})
+        if value.keys()!=roster.keys():return False
+        for uid,hero in value.items():
+            prior=roster[uid]
+            if hero.get('stats') is None:
+                prior={k:v for k,v in prior.items() if k!='stats'}
+                hero={k:v for k,v in hero.items() if k!='stats'}
+            if hero!=prior:return False
+    return True
+
 def recover_turn(path,session,state,visible,*,local_seed=None):
     previous=None
     seen=set()
@@ -223,7 +239,7 @@ def recover_turn(path,session,state,visible,*,local_seed=None):
             seen.update(previous['new'])
     if not previous or previous['day']>state['day'] or not seen<=visible:return
     if any(previous[key]!=state[key] for key in ('w','h')):return
-    if local_seed is not None and (seen!=visible or any(previous.get(k)!=v for k,v in state.items())):return
+    if local_seed is not None and (seen!=visible or not same_snapshot(previous,state)):return
     saved={key:previous[key] for key in state if key!='laws'}
     if 'laws' in state:saved['laws']=previous.get('laws')
     saved['banks']=previous.get('banks',{})
@@ -241,4 +257,4 @@ def resume_snapshot(path,seed,state,seen):
             if previous is None and data.get('seed')!=seed:return False
             previous=decode(data,previous)
             explored.update(previous['new'])
-    return previous is not None and explored==seen and all(previous.get(k)==v for k,v in state.items())
+    return previous is not None and explored==seen and same_snapshot(previous,state)

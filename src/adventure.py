@@ -2,9 +2,9 @@ from app_paths import DATA, APP
 """Read the local player's adventure state. Run in a separate capture process."""
 import json, struct, time, threading
 from landmarks import track
-from scout_journal import Journal,encode,resume_snapshot
+from scout_journal import Journal,encode,resume_snapshot,same_snapshot
 from pathlib import Path
-from oe_log import read,q,name,meta,regions,pid
+from oe_log import read,q,name,meta,heap_regions,pid
 from campaigns import Monitor
 from fairplay import player_index,network_owner
 
@@ -30,6 +30,10 @@ def items(p,kind='Q',limit=1024):
 def heap_priority(size):
     # Unity pools can include extra pages for allocator metadata.
     return abs(size - (16 << 20)) > 65536
+
+def class_priority(region):
+    # The class arena can itself be one fragment of a larger reservation.
+    return min(abs(n-(256<<20)) for n in region[1:])
 
 def matches(pattern,blocks,*,startup=False):
     # Yield between batches even when the heap consists of many small regions.
@@ -59,13 +63,35 @@ def game_seed(d):
     check(name(q(settings))=='GameStartInfo')
     return str(integer(settings+16))
 
-def find(day,seed=None,*,preparing=False,hint=None):
+def clock_value(d):
+    timer=q(d+168)
+    if name(q(timer))!='TimeTracerData':return None
+    return struct.unpack('<f',read(timer+16,4))[0]
+
+def running_world(d):
+    # During a network rematch Unity reuses StartInfo, even for discarded worlds.
+    # Their session clocks stop, whereas the new world continues ticking.
+    before=clock_value(d)
+    if before is None:return False
+    for wait in (.06,.12,.22):
+        time.sleep(wait)
+        after=clock_value(d)
+        if after is None:return False
+        if after>before:return True
+    return False
+
+def find(day,seed=None,*,preparing=False,hint=None,match_start=None):
     cache=ROOT.parent/'adventure-session.json'
-    def current(d):
+    net=network_owner() is not None
+    def current(d,confirmed=False):
         from fairplay import allowed
-        return valid(d) and (network_owner() is None or allowed(d)) and (not day or integer(d+152)==day) and (not seed or game_seed(d)==seed)
+        if not valid(d) or (day and integer(d+152)!=day) or (seed and game_seed(d)!=seed):return False
+        if not net:return True
+        return allowed(d) and (confirmed or running_world(d))
     def remember(d):
-        try:cache.write_text(json.dumps(dict(pid=pid,address=d)),encoding='utf8')
+        entry=dict(pid=pid,address=d)
+        if net:entry.update(match_start=match_start,owner=network_owner(),seed=seed,map_id=integer(d+232))
+        try:cache.write_text(json.dumps(entry),encoding='utf8')
         except OSError:pass
         return d
     try:
@@ -73,7 +99,15 @@ def find(day,seed=None,*,preparing=False,hint=None):
             from fairplay import allowed
             if allowed(hint):return remember(hint)
         saved=json.loads(cache.read_bytes())
-        if saved['pid']==pid and current(saved['address']):return saved['address']
+        if saved['pid']==pid:
+            addr=saved['address']
+            # A battle may pause the world clock. Only reuse a verified binding
+            # from this exact match, never a PID/seed pair from a previous map.
+            confirmed=(net and match_start is not None and saved.get('match_start')==match_start
+                       and saved.get('owner')==network_owner() and saved.get('seed')==seed
+                       and saved.get('map_id')==integer(addr+232))
+            if current(addr,confirmed):
+                return remember(addr) if net and not confirmed else addr
     except (OSError,ValueError,TypeError,KeyError,struct.error):pass
     m=meta()
     if not m:return
@@ -81,16 +115,15 @@ def find(day,seed=None,*,preparing=False,hint=None):
     data=read(m+off,size)
     def ptr(key):return m+off+data.index(b'\0'+key+b'\0')+1
     pattern=struct.pack('<QQ',ptr(b'Data'),ptr(b'Hex.Session.Data'))
-    blocks=[(a,s) for a,s,k,p in regions() if k==131072 and p==4]
-    classes=blocks
-    if preparing:
-        # Keep speculative work bounded while Unity builds the world.
-        classes=[t for t in blocks if abs(t[1]-(256<<20))<=65536]
-        blocks=[t for t in blocks if not heap_priority(t[1])]
-    for ref in matches(pattern,sorted(classes,key=lambda x:abs(x[1]-268435456)),startup=True):
+    ranges=list(heap_regions())
+    classes=[(a,n) for a,n,size in sorted(ranges,key=class_priority)
+             if not preparing or class_priority((a,n,size))<=65536]
+    blocks=[(a,n) for a,n,size in sorted(ranges,key=lambda r:(heap_priority(r[2]),-r[0]))
+            if not preparing or not heap_priority(size)]
+    for ref in matches(pattern,classes,startup=True):
         cls=ref-16
         if name(cls)!='Data':continue
-        for d in matches(struct.pack('<Q',cls),sorted(blocks,key=lambda x:(heap_priority(x[1]),-x[0])),startup=True):
+        for d in matches(struct.pack('<Q',cls),blocks,startup=True):
             try:
                 if not current(d):continue
             except (OSError,ValueError,struct.error):
@@ -161,6 +194,35 @@ def battle_laws(world):
     sides=q(world+32)
     return side_laws(q(q(sides+32)+32+8*player_index(sides)))
 
+_hero_managers={}
+
+def locate_hero_manager(d):
+    # Find the calculated hero roster off the capture thread. Never enumerate
+    # other players' heroes: resolve entries only by our verified roster IDs.
+    blocks=[(base,size) for base,size,extent in heap_regions() if not heap_priority(extent)]
+    for ref in matches(struct.pack('<Q',d),sorted(blocks,reverse=True),startup=True):
+        manager=ref-32
+        if name(q(manager))!='efg' or q(manager+32)!=d:continue
+        roster=q(manager+104)
+        if name(q(q(q(roster+16)+16)))!='Hero[]':continue
+        _hero_managers[d]=manager
+        return
+
+def hero_stats(d,i,hero):
+    manager=_hero_managers.get(d)
+    if not manager:return None
+    try:
+        if q(manager+32)!=d:return None
+        roster=q(q(manager+104)+16)
+        if not 0<=i<integer(roster+24):return None
+        logic=q(q(roster+16)+32+8*i)
+        if q(logic+16)!=hero or q(logic+192)!=manager:return None
+        stat=q(logic+168)
+        if name(q(stat))!='HeroStat':return None
+        values=struct.unpack('<6i',read(stat+16,24))
+        return dict(zip(('attack','defence','power','knowledge','luck','morale'),values))
+    except (OSError,ValueError,struct.error):return None
+
 def snapshot(d):
     from fairplay import require_play
     require_play(d)
@@ -201,7 +263,7 @@ def snapshot(d):
         gear,skills,spells=worn(d,hero,preset,xp,i==active)
         check(preset==integer(q(hero+248)+16))
         used,world=map_magic(hero)
-        heroes[str(i)]=dict(sid=string(sid),node=node,mp=mp,xp=xp,mana=mana,army=army,equipment=gear,preset=preset,skills=skills,magic=used,world_spells=world,spells=spells)
+        heroes[str(i)]=dict(sid=string(sid),stats=hero_stats(d,i,hero),node=node,mp=mp,xp=xp,mana=mana,army=army,equipment=gear,preset=preset,skills=skills,magic=used,world_spells=world,spells=spells)
     resources=struct.unpack('<7Q',read(q(side+48)+16,56))
     res={key:integer(p+24) for key,p in zip(
         ('gold','wood','ore','gemstones','crystals','mercury','dust'),resources)}
@@ -250,7 +312,9 @@ def record_session(resume=None):
     owner=network_owner()
     seed=s.seed
     generation=s.generation
-    d=find(s.day,seed,hint=hint) if hint else find(s.day,seed)
+    if owner is not None:
+        d=find(s.day,seed,match_start=s.ready_at)
+    else:d=find(s.day,seed,hint=hint) if hint else find(s.day,seed)
     from fairplay import require_play
     if not d and owner is not None:raise SystemExit(24)
     require_play(d)
@@ -296,6 +360,7 @@ def record_session(resume=None):
                 seen=explored
         except (OSError,ValueError,KeyError,IndexError,struct.error):pass
     require_play(d)
+    threading.Thread(target=locate_hero_manager,args=(d,),daemon=True).start()
     with path.open(mode,encoding='utf8',newline='\n') as out:
         journal=Journal(out)
         tracking=False
@@ -324,6 +389,8 @@ def record_session(resume=None):
                 time.sleep(.15)
                 continue
             state['banks']=latest[1]
+            if last and d not in _hero_managers and same_snapshot(last[0],state):
+                state['heroes']=last[0]['heroes']
             if last!=(state,mask):
                 require_play(d)
                 fast_until=time.monotonic()+1.5

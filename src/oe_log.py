@@ -19,13 +19,29 @@ def read(p,n):
  return buf.raw if k.ReadProcessMemory(h,P(p),buf,S(n),None) else b''
 def q(p):return int.from_bytes(read(p,8),'little')
 def name(p):return read(q(p+16),80).split(b'\0')[0].decode('ascii','replace') if p else ''
-def regions():
+def memory_ranges():
  p=0
  buf=c.create_string_buffer(48)
  while k.VirtualQueryEx(h,P(p),buf,48):
   addr,base,_,size,state,prot,kind=struct.unpack('<QQI4xQIII4x',buf)
-  if state==4096 and prot in (2,4,8) and kind!=0x1000000:yield addr,size,kind,prot
+  yield addr,base,size,state,prot,kind
   p=addr+size
+
+def regions():
+ for addr,base,size,state,prot,kind in memory_ranges():
+  if state==4096 and prot in (2,4,8) and kind!=0x1000000:yield addr,size,kind,prot
+
+def heap_regions():
+ # A Unity allocation may contain decommitted pages after garbage collection.
+ # Rank by the allocation's full extent, read only its committed RW fragments.
+ from itertools import groupby
+ for base,group in groupby(memory_ranges(),key=lambda r:r[1]):
+  if not base:continue
+  parts=[]
+  for addr,_,size,state,prot,kind in group:
+   extent=addr+size-base
+   if state==4096 and prot==4 and kind==0x20000:parts.append((addr,size))
+  for addr,size in parts:yield addr,size,extent
 def meta():
  for addr,size,kind,prot in regions():
   if size>=23000000 and read(addr,8)==bytes.fromhex('af1bb1fa1f000000'):return addr
@@ -49,12 +65,12 @@ def battle_priority(size,preferred):
 
 def battle_refs(target,limit=0,preferred=None,quick=False):
  pat=struct.pack('<Q',target)
- blocks=regions()
+ blocks=heap_regions()
  if preferred:
-  blocks=sorted((r for r in blocks if r[2:]==(0x20000,4)),key=lambda r:battle_priority(r[1],preferred))
- for addr,size,kind,prot in blocks:
-  if kind!=0x20000 or prot!=4 or (limit and size>limit):continue
-  if quick and battle_priority(size,preferred)>1:break
+  blocks=sorted(blocks,key=lambda r:battle_priority(r[2],preferred))
+ for addr,size,extent in blocks:
+  if limit and extent>limit:continue
+  if quick and battle_priority(extent,preferred)>1:break
   for off in range(0,size,1048576):
    data=read(addr+off,min(1048576,size-off))
    pos=data.find(pat)
