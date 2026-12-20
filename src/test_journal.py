@@ -5,6 +5,12 @@ from scout_journal import Journal,encode,decode,apply_guards
 
 
 class JournalTests(unittest.TestCase):
+    def test_fountain_variant_caption(self):
+        from unittest.mock import patch
+        from scout_map import caption
+        with patch('scout_map.labels',return_value={'fountain_name':'Фонтан'}):
+            self.assertEqual(caption('fountain_2'),'Фонтан')
+
     def test_hire_stock_only_for_own_scouted_dwelling(self):
         import banks,sys
         from unittest.mock import Mock,patch

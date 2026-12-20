@@ -65,6 +65,7 @@ def category(sid):
 
 def caption(sid):
     if sid in AMPLIFIERS:return AMPLIFIERS[sid][0]
+    if sid=='fountain_2':return labels().get('fountain_2_name') or labels().get('fountain_name','Фонтан')
     return labels().get(sid+'_name',labels().get(sid,'Город' if sid.endswith('_city') else sid.replace('_',' ')))
 
 @lru_cache(maxsize=24)
