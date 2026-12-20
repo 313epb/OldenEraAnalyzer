@@ -1,7 +1,7 @@
 """Read adventure landmarks from the current local game, keeping only explored cells."""
 import json, struct, time
 from pathlib import Path
-from oe_log import q, name, read, meta, regions, pid
+from oe_log import q, name, read, meta, heap_regions, pid
 from terrain import masks,footprint
 from guard_log import GuardLog
 
@@ -12,7 +12,7 @@ def array(ptr,fmt='i'):
     return struct.unpack(spec,read(ptr+32,struct.calcsize(spec)))
 
 def locate(d,w,h,cache):
-    from adventure import integer,items,matches,heap_priority
+    from adventure import integer,items,matches,heap_priority,class_priority
     roots=sorted(integer(p+24) for p in items(q(q(d+56)+16)))
     def valid(x):
         return (name(q(x))=='MapData' and (integer(x+64),integer(x+68))==(w,h)
@@ -25,10 +25,12 @@ def locate(d,w,h,cache):
     off,size=struct.unpack('<II',read(m+24,8))
     data=read(m+off,size)
     def ptr(key):return m+off+data.index(b'\0'+key+b'\0')+1
-    blocks=[(a,s) for a,s,k,p in regions() if k==131072 and p==4]
+    ranges=list(heap_regions())
+    classes=[(a,s) for a,s,_ in sorted(ranges,key=class_priority)]
+    blocks=[(a,s) for a,s,_ in sorted(ranges,key=lambda t:(heap_priority(t[2]),abs(t[0]-d)))]
     pattern=struct.pack('<QQ',ptr(b'MapData'),ptr(b'Hex.Map'))
-    for ref in matches(pattern,sorted(blocks,key=lambda x:abs(x[1]-268435456))):
-        for x in matches(struct.pack('<Q',ref-16),sorted(blocks,key=lambda t:(heap_priority(t[1]),abs(t[0]-d)))):
+    for ref in matches(pattern,classes):
+        for x in matches(struct.pack('<Q',ref-16),blocks):
             if valid(x):
                 cache.write_text(json.dumps([pid,x]))
                 return x
