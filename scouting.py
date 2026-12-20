@@ -1013,10 +1013,10 @@ class Scouting:
         if prize:
             unit,num,suffix=prize
             art=self.icons.get(unit,30)
-            body=f'  {caption(unit)} ×{num}{suffix}'
+            body=f'  ×{num}{suffix}' if num is not None else ''
         label(tip,title,color,10,True,wraplength=242,justify='left').grid(
             row=0,column=1,sticky='w',padx=10,pady=(8,2 if body else 8))
-        if body:label(tip,body,INK,10,wraplength=242,justify='left',image=(art or '') if prize else '',compound='left').grid(
+        if body or prize:label(tip,body,INK,10,wraplength=242,justify='left',image=(art or '') if prize else '',compound='left').grid(
             row=1,column=1,sticky='w',padx=10,pady=(0,9))
         x=tree.winfo_rootx()-root.winfo_rootx()-9
         y=tree.winfo_rooty()-root.winfo_rooty()+event.y
@@ -1165,8 +1165,7 @@ class Scouting:
                 unit,num,suffix=prize
                 art=self.icons.get(unit,24)
                 if art:t.image_create('end',image=art,align='center')
-                else:t.insert('end',caption(unit))
-                t.insert('end',f' ×{num}{suffix}')
+                if num is not None:t.insert('end',f' ×{num}{suffix}')
             checked=[]
             for n,sid,_,_ in self.visible:
                 if category(sid)!='Банк':continue
@@ -1199,9 +1198,10 @@ class Scouting:
                 if icon:t.image_create('end',image=icon,align='center',pady=2)
                 t.insert('end','  '+caption(sid)+(f'  ×{amount}' if amount>1 else ''))
                 if category(sid)=='Нычка':
-                    stock=self.hire_stock.get(mark(*locations[sid][0])) if amount==1 else None
-                    t.insert('end','  ')
-                    insert_prize(reward(sid,stock=stock))
+                    unit=reward(sid)
+                    if unit:insert_prize((unit[0],None,''))
+                elif category(sid)=='Банк':
+                    insert_prize(reward(sid))
                 t.insert('end','\n')
                 link(start,locations[sid])
                 if category(sid)=='Артефакт':

@@ -17,14 +17,15 @@ class JournalTests(unittest.TestCase):
             self.assertIsNone(banks.hire_count(100,1))
             self.assertEqual(banks.hire_count(100,0),0)
 
-    def test_rewards_only_when_known(self):
+    def test_bank_preview_hides_quantity(self):
         import banks
         from unittest.mock import patch
-        table={('jousting_range',2):('sunlight_cavalry',8,''),
+        table={('jousting_range',None):('sunlight_cavalry',None,''),
+               ('jousting_range',2):('sunlight_cavalry',8,''),
                ('barracks_unfrozen_5',None):('succubus',3,' в неделю')}
         with patch.object(banks,'rewards',return_value=table):
-            self.assertIsNone(banks.reward('jousting_range'))
-            self.assertIsNone(banks.reward('jousting_range',0))
+            for level in (None,0):
+                self.assertEqual(banks.reward('jousting_range',level),('sunlight_cavalry',None,''))
             self.assertEqual(banks.reward('jousting_range',2),('sunlight_cavalry',8,''))
             self.assertEqual(banks.reward('barracks_unfrozen_5'),('succubus',3,' в неделю'))
             self.assertEqual(banks.reward('barracks_unfrozen_5',stock=0),('succubus',0,' доступно'))

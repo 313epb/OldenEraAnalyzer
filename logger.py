@@ -1277,9 +1277,20 @@ class App:
                 self.stop()
             finally:self.w.destroy()
 
-if __name__=='__main__':
+def create_root():
+    # Give the taskbar its own application group before Tk creates any HWND.
+    if sys.platform=='win32':
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('OldenEra.Logger')
     root=tk.Tk()
-    root.iconbitmap(default=str(APP/'Logger.ico'))
+    icon=str(APP/'Logger.ico')
+    root.iconbitmap(default=icon)
+    root.iconbitmap(icon)
+    return root
+
+
+if __name__=='__main__':
+    root=create_root()
     if '--smoke-test' in sys.argv:
         root.withdraw()
         app=App(root)
