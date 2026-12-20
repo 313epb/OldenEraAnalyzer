@@ -30,13 +30,16 @@ def rewards():
         for path in z.namelist():
             if not path.startswith('DB/objects_logic/event_banks/guarded_') or not path.endswith('.json'):continue
             for row in rows(path):
-                if row['id'] not in SIZED:continue
+                if row['id'] not in SIZED and '/guarded_unit_banks/' not in path:continue
                 for level,v in enumerate(row['variants'],1):
                     for r in v['rewardSet']['rewards']:
                         if r['rewardType'] not in ('HeroUnitsReward','SideResReward'):continue
                         unit,num=r['parameters'][:2]
                         if r['rewardType']=='SideResReward':unit='resource_'+unit
                         result[row['id'],level]=(unit,int(num),' + артефакты' if row['id']=='dragon_utopia' else '')
+                options=[result.get((row['id'],i)) for i in range(1,len(row['variants'])+1)]
+                if options and all(options) and len({o[0] for o in options})==1:
+                    result[row['id'],None]=(options[0][0],None,'')
         for row in rows('DB/objects_logic/hires/barracks.json'):
             for group in row['unitsData']['units'][:1]:
                 result[row['id'],None]=(group['sids'][0],group['weeklyIncrement'],' в неделю')
@@ -45,8 +48,7 @@ def rewards():
 
 
 def reward(sid,level=None,stock=None):
-    if not sid.startswith('barracks_') and not level:return None
-    data=rewards().get((sid.removeprefix('custom_'),level))
+    data=rewards().get((sid.removeprefix('custom_'),level or None))
     if data and stock is not None and sid.startswith('barracks_'):
         return data[0],stock,' доступно'
     return data

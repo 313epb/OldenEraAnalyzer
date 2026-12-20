@@ -195,7 +195,7 @@ class Map(tk.Canvas):
             _,_,_,bottom=self.bbox('tip')
             start=x+(68 if self.pointer else 18)
             if art:self.create_image(start+15,bottom+17,image=art,tags='tip')
-            self.create_text(start+(35 if art else 0),bottom+17,anchor='w',text=f'{caption(unit)} ×{num}{suffix}',
+            self.create_text(start+(35 if art else 0),bottom+17,anchor='w',text=f'×{num}{suffix}' if num is not None else '',
                              width=245,font=('Segoe UI',10,'bold'),fill=MINT,tags='tip')
         l,u,r,b=self.bbox('tip')
         box=self.create_rectangle(l-8,u-5,r+8,b+5,fill='#08121c',outline='#537089',tags='tip')
@@ -537,8 +537,8 @@ class Map(tk.Canvas):
             prefix=kind+' · ' if kind in FRAMES and sid not in AMPLIFIERS else ''
             self.mapping[item]=(sid,prefix+caption(sid)+(f' ×{count}' if count else '')+('  ·  '+status_text if gone or bank_empty else '  ·  открыто' if new else ''))
             level=getattr(view,'bank_sizes',{}).get(bank_mark(n,sid))
-            prize=reward(sid,level,getattr(view,'hire_stock',{}).get(bank_mark(n,sid))) if not (bank_empty or gone) else None
-            if prize:self.prizes[item]=prize
+            prize=reward(sid,level,getattr(view,'hire_stock',{}).get(bank_mark(n,sid))) if kind in ('Банк','Нычка','Трофеи') and not (bank_empty or gone) else None
+            if prize:self.prizes[item]=(prize[0],None,'') if kind=='Нычка' else prize
             if level is not None:
                 title=prefix+caption(sid)+(f' ({level})' if level else ' · размер не определён')
                 if gone or bank_empty:title+=' · '+status_text
