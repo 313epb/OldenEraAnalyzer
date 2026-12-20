@@ -12,7 +12,7 @@ def array(ptr,fmt='i'):
     return struct.unpack(spec,read(ptr+32,struct.calcsize(spec)))
 
 def locate(d,w,h,cache):
-    from adventure import integer,items,matches
+    from adventure import integer,items,matches,heap_priority
     roots=sorted(integer(p+24) for p in items(q(q(d+56)+16)))
     def valid(x):
         return (name(q(x))=='MapData' and (integer(x+64),integer(x+68))==(w,h)
@@ -28,7 +28,7 @@ def locate(d,w,h,cache):
     blocks=[(a,s) for a,s,k,p in regions() if k==131072 and p==4]
     pattern=struct.pack('<QQ',ptr(b'MapData'),ptr(b'Hex.Map'))
     for ref in matches(pattern,sorted(blocks,key=lambda x:abs(x[1]-268435456))):
-        for x in matches(struct.pack('<Q',ref-16),sorted(blocks,key=lambda t:(t[1]!=16777216,abs(t[0]-d)))):
+        for x in matches(struct.pack('<Q',ref-16),sorted(blocks,key=lambda t:(heap_priority(t[1]),abs(t[0]-d)))):
             if valid(x):
                 cache.write_text(json.dumps([pid,x]))
                 return x

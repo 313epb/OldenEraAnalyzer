@@ -27,13 +27,18 @@ def items(p,kind='Q',limit=1024):
     fmt='<'+str(n)+kind
     return struct.unpack(fmt,read(array+32,struct.calcsize(fmt)))
 
-def matches(pattern,blocks):
+def heap_priority(size):
+    # Unity pools can include extra pages for allocator metadata.
+    return abs(size - (16 << 20)) > 65536
+
+def matches(pattern,blocks,*,startup=False):
     # Yield between batches even when the heap consists of many small regions.
     budget=0
     for base,size in blocks:
         for i in range(0,size,1048576):
-            if budget>=4194304:
-                time.sleep(.006)
+            if budget >= (64 << 20 if startup else 4 << 20):
+                # Yield the startup worker without waiting a Windows timer tick.
+                time.sleep(0 if startup else .006)
                 budget=0
             count=min(1048576,size-i)
             budget+=count
@@ -70,10 +75,10 @@ def find(day,seed=None):
     def ptr(key):return m+off+data.index(b'\0'+key+b'\0')+1
     pattern=struct.pack('<QQ',ptr(b'Data'),ptr(b'Hex.Session.Data'))
     blocks=[(a,s) for a,s,k,p in regions() if k==131072 and p==4]
-    for ref in matches(pattern,sorted(blocks,key=lambda x:abs(x[1]-268435456))):
+    for ref in matches(pattern,sorted(blocks,key=lambda x:abs(x[1]-268435456)),startup=True):
         cls=ref-16
         if name(cls)!='Data':continue
-        for d in matches(struct.pack('<Q',cls),sorted(blocks,key=lambda x:(x[1]!=16777216,-x[0]))):
+        for d in matches(struct.pack('<Q',cls),sorted(blocks,key=lambda x:(heap_priority(x[1]),-x[0])),startup=True):
             if current(d):
                 try:cache.write_text(json.dumps(dict(pid=pid,address=d)),encoding='utf8')
                 except OSError:pass
