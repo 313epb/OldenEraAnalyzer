@@ -1015,9 +1015,9 @@ class Scouting:
             art=self.icons.get(unit,30)
             body=f'  ×{num}{suffix}' if num is not None else ''
         label(tip,title,color,10,True,wraplength=242,justify='left').grid(
-            row=0,column=1,sticky='w',padx=10,pady=(8,2 if body else 8))
+            row=0,column=1,sticky='w',padx=10,pady=(8,2 if body and not prize else 8))
         if body or prize:label(tip,body,INK,10,wraplength=242,justify='left',image=(art or '') if prize else '',compound='left').grid(
-            row=1,column=1,sticky='w',padx=10,pady=(0,9))
+            row=0 if prize else 1,column=2 if prize else 1,sticky='w',padx=(0,10) if prize else 10,pady=8 if prize else (0,9))
         x=tree.winfo_rootx()-root.winfo_rootx()-9
         y=tree.winfo_rooty()-root.winfo_rooty()+event.y
         outer.place(x=x,y=y,anchor='e')
