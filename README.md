@@ -1,6 +1,6 @@
 # Logger · Heroes of Might and Magic: Olden Era
 
-[English guide](#english-guide) · Выберите **Язык / Language → English** и перезапустите Logger, чтобы сменить язык.
+**Русский** · [English](README.en.md)
 
 Logger записывает маршрут героев и ручные бои. После партии можно пройти день по действиям, проверить, где потрачены очки движения, и сравнить свою разбежку с записью соперника.
 
@@ -12,7 +12,11 @@ Logger записывает маршрут героев и ручные бои. 
 2. Запустите игру. В Logger нажмите **«Выбрать процесс»** и выберите окно игры.
 3. Начните партию или загрузите сохранение. Когда на панели появится индикатор записи, можно делать первый ход.
 
+Чтобы сменить язык, выберите **«Язык / Language» → English** и перезапустите Logger.
+
 В сетевой игре Logger записывает только вашу сторону. Если подробная запись недоступна, в журнале могут сохраниться только взаимодействия с объектами.
+
+В локальной и сетевой игре карта показывает все открытые к выбранному моменту клетки, включая территории за пределами стартовой зоны.
 
 ## Как сравнить разбежки
 
@@ -22,7 +26,7 @@ Logger записывает маршрут героев и ручные бои. 
 
 ## Разбор партии
 
-**Разбежка.** Дважды щёлкните по герою, чтобы найти его на карте. Нажмите на банк, пандору или артефакт в списке **«Важные объекты»**, чтобы перейти к нему. В карточке героя можно проверить характеристики, армию и снаряжение на выбранный момент.
+**Разбежка.** Дважды щёлкните по герою, чтобы найти его на карте. Нажмите на банк, пандору или артефакт в списке **«Важные объекты»**, чтобы перейти к нему. В карточке героя можно проверить характеристики, армию и снаряжение на выбранный момент. Наведите курсор на артефакт, заклинание или закон, чтобы увидеть его эффект.
 
 ![Карта и список важных объектов](docs/adventure.png)
 
@@ -31,17 +35,3 @@ Logger записывает маршрут героев и ручные бои. 
 ![Поле боя, очередь инициативы и журнал действий](docs/battle.png)
 
 Неофициальный фанатский проект. Название игры и игровые изображения принадлежат их правообладателям.
-
-## English guide
-
-[Download Logger for Windows x64](https://github.com/313epb/OldenEraLogger/releases/latest/download/OldenEra-Win64.zip)
-
-1. Extract the ZIP and open **Logger.exe**. If asked, select the folder containing HeroesOldenEra.exe.
-2. Select **Язык / Language → English**, then restart Logger. Your recordings stay in place.
-3. Start Olden Era, click **Select process** in Logger and choose your game. Wait for the recording indicator before your first move.
-
-**Adventure** shows your route by day. Double-click a hero to center the map. Click a key object to find it. Hover over equipment, spells and laws for details.
-
-**Battle** lets you replay a manual battle by action or frame. The original battle log retains the language of the recording.
-
-**Multiplayer** records your side only. If full recording is unavailable, you may see only object interactions. After the match, use **Game → Export selected game** to share a ZIP. Use **Game → Import game** to load either player's recording. With both sides available, click a portrait to switch sides on the same day.

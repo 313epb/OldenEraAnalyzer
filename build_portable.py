@@ -18,7 +18,7 @@ IGNORE = shutil.ignore_patterns('site-packages','__pycache__','test','tests',
 
 def inputs():
     yield Path(__file__).resolve()
-    for name in ('README.md','Logger.ico','Launcher.cs','docs/battle.png','docs/adventure.png'):
+    for name in ('README.md','README.en.md','Logger.ico','Launcher.cs','docs/battle.png','docs/adventure.png','docs/adventure.en.png','docs/battle.en.png'):
         yield ROOT/name
     yield ROOT/'requirements.txt'
     for module in MODULES:

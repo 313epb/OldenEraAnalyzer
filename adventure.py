@@ -131,10 +131,6 @@ def find(day,seed=None,*,preparing=False,hint=None,match_start=None):
             if preparing:return d
             return remember(d)
 
-def zone(d,seen):
-    areas=[set(items(q(a+32),'i',1000000)) for a in items(q(q(d+56)+16))]
-    return sorted(max(areas,key=lambda a:len(a & seen),default=seen))
-
 from equipment import equipment,hero_skills
 _gear={}
 def worn(d,hero,preset,xp,active):
@@ -403,7 +399,7 @@ def record_session(resume=None):
                 if seen-now or (last and state['day']<last[0]['day']):return
                 extra={}
                 if not last and mode!='a':
-                    extra=dict(zone=zone(d,now) if owner is None else sorted(now),
+                    extra=dict(zone=sorted(now),
                                title=s.recording_title(),seed=seed,**s.player)
                     if owner is not None:extra.update(multiplayer=True,owner=owner,match_start=s.ready_at)
                 stamp=time.time()

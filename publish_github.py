@@ -5,8 +5,8 @@ from build_portable import ROOT, MODULES, fingerprint
 
 REMOTE = 'https://github.com/313epb/OldenEraLogger.git'
 FILES = {m+'.py' for m in MODULES} | {
-    '.gitignore','.github/workflows/release.yml','README.md','Logger.ico','Launcher.cs',
-    'docs/adventure.png','docs/battle.png','requirements.txt','Logger.cmd',
+    '.gitignore','.github/workflows/release.yml','README.md','README.en.md','Logger.ico','Launcher.cs',
+    'docs/adventure.png','docs/adventure.en.png','docs/battle.en.png','docs/battle.png','requirements.txt','Logger.cmd',
     'Publish.cmd','WatchPublish.cmd','StopPublish.cmd','build_portable.py',
     'publish_github.py','watch_publish.py','test_capture.py','test_journal.py','test_updater.py'
 }
@@ -35,7 +35,10 @@ def publish():
     names=changes()
     before=git('diff','--binary','HEAD')
     version=fingerprint()
-    subprocess.run([sys.executable,'-B','-m','unittest','test_capture','test_journal','test_updater'],check=True)
+    import tempfile
+    with tempfile.TemporaryDirectory() as profile:
+        subprocess.run([sys.executable,'-B','-m','unittest','test_capture','test_journal','test_updater'],
+                       check=True,env=dict(os.environ,OE_DATA_DIR=profile))
     subprocess.run([sys.executable,'-B','build_portable.py',*sys.argv[1:]],check=True)
     if not names:return
     gh=shutil.which('gh') or str(Path(os.environ['LOCALAPPDATA'])/'Programs/GitHub CLI/gh.exe')

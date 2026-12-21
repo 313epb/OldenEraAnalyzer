@@ -424,7 +424,7 @@ class Map(tk.Canvas):
         blocked={n for n in view.blocked if x0<=n%w<=x1 and y0<=n//w<=y1} if view.show_blocks else set()
         self.barrier_view=ox,oy,scale,x0,y1,w,blocked
         roads=view.roads & view.seen
-        key=(view.path,w,frame,scale,frozenset(view.zone),frozenset(view.seen),frozenset(roads),
+        key=(view.path,w,frame,scale,frozenset(view.seen),frozenset(roads),
              frozenset(view.new_cells),frozenset(blocked))
         batch=len(view.visible)>=40 and cols*rows*scale*scale<=1800000
         key+=(batch,)
@@ -434,7 +434,6 @@ class Map(tk.Canvas):
             def cell(x,y):
                 if not 0<=x<w:return colors[0]
                 n=y*w+x
-                if n not in view.zone:return colors[0]
                 if n not in view.seen:return colors[1]
                 return colors[(4 if n in view.new_cells else 2)+int((n*17%19)<4)]
             from relief import background

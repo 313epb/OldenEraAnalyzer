@@ -1,4 +1,4 @@
-from localization import tr,language_menu,display_title
+from localization import LANG,tr,language_menu,display_title
 from app_paths import DATA, APP
 import game_process
 """Native viewer for local combat recordings. Monitor local manual battles while open."""
@@ -104,7 +104,7 @@ class App:
         games.add_command(label=tr('Импорт партии…'),command=self.read_game)
         bar.add_cascade(label=tr('Партия'),menu=games)
         bar.add_command(label=tr('Папка записей'),command=lambda:os.startfile(DATA))
-        bar.add_command(label=tr('Инструкция'),command=lambda:subprocess.Popen(['notepad.exe',str(APP/'README.md')]))
+        bar.add_command(label=tr('Инструкция'),command=lambda:subprocess.Popen(['notepad.exe',str(APP/('README.en.md' if LANG=='en' else 'README.md'))]))
         if os.getenv('OE_LAUNCHER') and '--smoke-test' not in sys.argv:
             self.updates=Updates(self,bar)
         self.language_menu=language_menu(bar,self.w)
