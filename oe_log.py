@@ -1,5 +1,6 @@
 """Read-only Olden Era local battle log probe."""
-import ctypes as c, struct
+import ctypes as c, struct, time, threading
+from functools import lru_cache
 from ctypes import c_void_p as P,c_size_t as S
 k=c.WinDLL('kernel32',use_last_error=True)
 from game_process import connect
@@ -45,6 +46,7 @@ def heap_regions():
 def meta():
  for addr,size,kind,prot in regions():
   if size>=23000000 and read(addr,8)==bytes.fromhex('af1bb1fa1f000000'):return addr
+@lru_cache(maxsize=4)
 def mini_class_name(class_name=b"BhBattleLogMini"):
  m=meta()
  header=read(m+24,8) if m else b''
@@ -63,14 +65,33 @@ def battle_priority(size,preferred):
   return 2+abs(size-preferred)
  return abs(size-preferred)
 
+_regions_lock=threading.Lock()
+_battle_blocks=None
+def battle_blocks():
+ # Both UI readers start together. Share only the allocation list, never contents.
+ global _battle_blocks
+ with _regions_lock:
+  if _battle_blocks is None or time.monotonic()-_battle_blocks[0]>=.25:
+   blocks=list(heap_regions())
+   _battle_blocks=time.monotonic(),blocks
+  return _battle_blocks[1]
+
+def block_priority(region,preferred):
+ _,size,extent=region
+ if preferred==256<<20:
+  # Unity can add allocator pages or embed this arena in a larger reservation.
+  delta=min(abs(size-preferred),abs(extent-preferred))
+  return 0 if delta<=65536 else delta
+ return battle_priority(extent,preferred)
+
 def battle_refs(target,limit=0,preferred=None,quick=False):
  pat=struct.pack('<Q',target)
- blocks=heap_regions()
+ blocks=battle_blocks()
  if preferred:
-  blocks=sorted(blocks,key=lambda r:battle_priority(r[2],preferred))
+  blocks=sorted(blocks,key=lambda r:block_priority(r,preferred))
  for addr,size,extent in blocks:
   if limit and extent>limit:continue
-  if quick and battle_priority(extent,preferred)>1:break
+  if quick and block_priority((addr,size,extent),preferred)>1:break
   for off in range(0,size,1048576):
    data=read(addr+off,min(1048576,size-off))
    pos=data.find(pat)
