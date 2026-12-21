@@ -18,6 +18,8 @@ from replay import Replay,archive,ROOT,URGO,name,number,labels
 
 IMPORTED_BATTLES=DATA/'Imports'/'Battles'
 
+from scout_archive import battle_in_day
+
 def game_heading(meta):
     key=meta.get('key','')
     if key and 'heroSid' not in meta:
@@ -453,12 +455,15 @@ class App:
                 try:start=datetime.fromisoformat(meta['start']).timestamp()
                 except (KeyError,ValueError,TypeError,OSError,OverflowError):start=None
                 matches=[]
+                pending_matches=[]
                 for candidate in by_day.get((game,day),()):
                     info=scout.library_for(candidate[1]).index[candidate[1]]
                     if info['owner']!=meta.get('owner'):continue
                     lo,hi=info['intervals'][day]
-                    if start is not None and lo<=start<=hi:
-                        matches.append(candidate)
+                    pending=info.get('last_day')==day and info.get('pending_battle')
+                    if battle_in_day(start,lo,hi,pending):
+                        (pending_matches if start>hi else matches).append(candidate)
+                matches.extend(pending_matches)
                 key=matches[0] if matches else (game,None,day)
                 if game not in scout.groups:
                     fac,heading=game_heading(meta)

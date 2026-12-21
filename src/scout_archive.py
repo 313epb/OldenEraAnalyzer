@@ -4,6 +4,10 @@ from scout_journal import unpack_payload
 from datetime import datetime
 from factions import faction,hero_faction
 
+def battle_in_day(start,lo,hi,pending):
+    # The last map frame can mark combat before ModeBattle.Activate.
+    return start is not None and lo<=start<=hi+(30 if pending else 0)
+
 class Library:
     def __init__(self,root):
         self.root=root
@@ -42,6 +46,8 @@ class Library:
                             hero=next(iter(r['heroes'].values())).get('sid')
                         info['hero']=hero
                     info['days'].add(r['day'])
+                    info['last_day']=r['day']
+                    info['pending_battle']=r.get('battle',info.get('pending_battle',False))
                     info['intervals'].setdefault(r['day'],[r['time'],r['time']])[1]=r['time']
                     info['offset']+=len(line)
             if info['days']:

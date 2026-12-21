@@ -40,6 +40,19 @@ class LanguageTests(unittest.TestCase):
 
 
 class JournalTests(unittest.TestCase):
+    def test_battle_activation_after_final_map_frame(self):
+        from datetime import datetime
+        from scouting import battle_links
+        row=dict(time=1700000100,day=1,active='1',heroes={},battle=True,seed='42',owner=0)
+        def links(t,owner=0):
+            meta=dict(seed='42',day=1,owner=owner,start=datetime.fromtimestamp(1700000000+t).isoformat())
+            return battle_links([row],1,[('folder',meta)])
+        self.assertEqual(len(links(103)),1)
+        self.assertFalse(links(103,1))
+        self.assertFalse(links(131))
+        row['battle']=False
+        self.assertFalse(links(103))
+
     def test_local_replay_beyond_legacy_start_zone(self):
         from scouting import turn
         first=dict(zone=[0,1],new=[0],day=1,time=1,heroes={},battle=False,res={},active='-1')
