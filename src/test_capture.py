@@ -150,6 +150,39 @@ class CaptureTest(unittest.TestCase):
                           (base+pool-4096,base,4096,4096,4,131072)])
         self.assertEqual(list(reader.heap_regions()),[(base,4096,pool),(base+pool-4096,4096,pool)])
 
+    def test_cold_class_lookup_in_fragment_and_padded_arena(self):
+        spec=importlib.util.spec_from_file_location('test_reader',Path(__file__).with_name('oe_log.py'))
+        with patch.dict(sys.modules,{'game_process':Mock(connect=Mock(return_value=(123,0)))}):
+            reader=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(reader)
+        size=256<<20
+        reader.heap_regions=Mock(return_value=[(1,8,2<<20),(100,8,size+4096),(200,size,2*size)])
+        reader.read=lambda addr,n:(42).to_bytes(8,'little')
+        refs=reader.battle_refs(42,preferred=size,quick=True)
+        self.assertEqual([next(refs),next(refs)],[100,200])
+        self.assertEqual(next(reader.battle_refs(42,preferred=size,quick=True)),100)
+        reader.heap_regions.assert_called_once()
+
+    def test_warmed_ui_class_requires_current_name_and_namespace(self):
+        spec=importlib.util.spec_from_file_location('cold_direct',Path(__file__).with_name('direct.py'))
+        api=Mock(pid=1)
+        api.battle_refs.return_value=[116]
+        api.name.return_value='BhBattleLogMini'
+        with TemporaryDirectory() as tmp,patch.dict(sys.modules,{'oe_log':api}):
+            recorder=importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(recorder)
+            recorder.root=Path(tmp)
+            api.read.return_value=recorder.MINI[1]
+            self.assertEqual(recorder.ui_class(*recorder.MINI,False),100)
+            api.battle_refs.return_value=[]
+            self.assertEqual(recorder.ui_class(*recorder.MINI,True),100)
+            api.battle_refs.assert_called_once()
+            api.read.return_value=b'wrong'
+            self.assertIsNone(recorder.ui_class(*recorder.MINI,True))
+            api.read.return_value=recorder.MINI[1]
+            api.name.return_value='wrong'
+            self.assertIsNone(recorder.ui_class(*recorder.MINI,True))
+
     def test_rematch_ignores_frozen_world_with_shared_seed(self):
         import json
         spec=importlib.util.spec_from_file_location('rematch',Path(__file__).with_name('adventure.py'))

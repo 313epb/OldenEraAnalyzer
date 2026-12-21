@@ -13,17 +13,35 @@ def pool(view):
  texts=q(pools+64)
  if label(q(q(texts+16)+16))=='TextMeshProUGUI[]':return texts
  return 0
+def ui_class(kind,namespace,quick):
+ # Pre-resolve stable UI types on the map. Validate both names on every reuse.
+ cache=root/(kind.decode('ascii')+'.json')
+ try:
+  saved=json.loads(cache.read_bytes())
+  addr=saved['address']
+  if (saved['pid']==pid and isinstance(addr,int) and name(addr)==kind.decode('ascii')
+      and read(q(addr+24),len(namespace))==namespace):return addr
+ except (OSError,ValueError,TypeError,KeyError):pass
+ from oe_log import mini_class_name
+ for ref in battle_refs(mini_class_name(kind),preferred=256<<20,quick=quick):
+  if read(q(ref+8),len(namespace))!=namespace:continue
+  addr=ref-16
+  try:cache.write_text(json.dumps(dict(pid=pid,address=addr)))
+  except OSError:pass
+  return addr
+
+MINI=(b'BhBattleLogMini',b'Hex.Session.Battle.BattleLog\0')
+TACTICS=(b'BhBattleTacticsView',b'Hex.Session.UI\0')
+
 def find(quick=False):
  cache=root/'mini.json'
  try:
   saved=json.loads(cache.read_bytes())
   if saved['pid']==pid and pool(saved['view']):return saved['view']
  except (OSError,ValueError,TypeError,KeyError):pass
- from oe_log import mini_class_name
- namespace=b'Hex.Session.Battle.BattleLog\0'
- for ref in battle_refs(mini_class_name(),preferred=256<<20,quick=quick):
-  if read(q(ref+8),len(namespace))!=namespace:continue
-  for v in battle_refs(ref-16,preferred=48<<20,quick=quick):
+ cls=ui_class(*MINI,quick)
+ if cls:
+  for v in battle_refs(cls,preferred=48<<20,quick=quick):
    if not q(v+8) and pool(v):
     try:cache.write_text(json.dumps(dict(pid=pid,view=v)))
     except OSError:pass
@@ -32,17 +50,15 @@ def find(quick=False):
 def tactics_view(quick=False):
  # The log presenter has no last event during placement. Locate the tactics panel
  # independently so a cold search never blocks event collection.
- from oe_log import mini_class_name
  cache=root/'tactics.json'
  try:
   saved=json.loads(cache.read_bytes())
   t=saved['view']
   if saved['pid']==pid and label(t)=='BhBattleTacticsView' and q(t+16):return t
  except (OSError,ValueError,TypeError,KeyError):pass
- ns=b'Hex.Session.UI\0'
- for ref in battle_refs(mini_class_name(b'BhBattleTacticsView'),preferred=256<<20,quick=quick):
-  if read(q(ref+8),len(ns))!=ns:continue
-  for t in battle_refs(ref-16,limit=17<<20,preferred=16<<20,quick=quick):
+ cls=ui_class(*TACTICS,quick)
+ if cls:
+  for t in battle_refs(cls,limit=17<<20,preferred=16<<20,quick=quick):
    if not q(t+8) and q(t+16) and label(q(t+288))=='BhBattleTacticsSwords':
     try:cache.write_text(json.dumps(dict(pid=pid,view=t)))
     except OSError:pass
@@ -65,6 +81,11 @@ def warm_battle_ui():
  # Resolve UI handles only. No encounter, side or field is read until ModeBattle.
  for locate in (tactics_view,find):
   try:locate(quick=True)
+  except (OSError,ValueError,RuntimeError):pass
+
+ # A cold type lookup can outlast an entire fight. Do it before activation.
+ for spec in (TACTICS,MINI):
+  try:ui_class(*spec,False)
   except (OSError,ValueError,RuntimeError):pass
 
 def prepare_log(result):
@@ -103,6 +124,7 @@ class EndSignal:
   return b'ModeBattle.OnEnd' in chunk
 
 def record(b=0):
+ began=time.monotonic()
  end=EndSignal()
  from positions import Tracker,battle
  import os
@@ -136,6 +158,15 @@ def record(b=0):
  folder.mkdir()
  if info:save_meta(folder,info)
  print('Connected',pid,folder,flush=True)
+ measured=set()
+ def mark(stage):
+  if stage in measured:return
+  measured.add(stage)
+  try:
+   with (root/'connection.log').open('a',encoding='ascii') as out:
+    print(folder.name,stage,round(time.monotonic()-began,3),file=out)
+  except OSError:pass
+ mark('validated')
  tracker=Tracker(folder)
  tracker.b=b
  tracker.session_info=info
@@ -148,6 +179,9 @@ def record(b=0):
  with (folder/'events.jsonl').open('w',encoding='utf8') as out,(folder/'battle.txt').open('w',encoding='utf-8-sig') as log:
   while True:
    require_play(world)
+   if panels and panels[0]:mark('panel')
+   if logs and not isinstance(logs[0],Exception):mark('log')
+   if 'frame' not in measured and tracker.path.exists():mark('frame')
    if end.ended() or (key and (session.read() or {}).get('key')!=key):
     if view and (not info or not info.get('multiplayer')):tracker.tick(view,cursor.seq)
     if tracker.path.exists():tracker.casts.save()
