@@ -86,7 +86,9 @@ def timeline(r):
         if dmg:notes.append(f'{tr('Урон')} {dmg}')
         if losses:notes.append(f'{tr('Погибло')} {losses}')
         notes.extend(map(display_name,effects))
-        b['actor']=', '.join(display_name(x) for x in b['actor'].split(', '))
+        if b['kind'] in ('wait','skip'):
+            b['actor']=', '.join(display_name(x) for x in b['actor'].split(', '))
+        else:b['actor']=display_name(b['actor'])
         if ('призван' in text or 'was summoned' in text) and b['kind']!='hatch':notes.append(tr('Призыв'))
         if 'воскресло' in text or 'Units revived:' in text:notes.append(tr('Воскрешение'))
         if end>marks[-1]:notes.append(tr('Нет снимка после действия'))

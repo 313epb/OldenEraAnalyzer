@@ -1,4 +1,4 @@
-from localization import tr
+from localization import tr,display_number
 """Base item effects from the installed game, without upgrades or set bonuses."""
 import json
 import re
@@ -64,7 +64,7 @@ def artifact_effect(sid):
             number = abs(float(numbers[int(match[1])]))
             if text[match.end():].startswith('%'):
                 number *= 100
-            return f'{number:g}'.replace('.', ',')
+            return display_number(number)
         return re.sub(r'\{(\d+)\}', substitute, text)
     except (OSError, KeyError, ValueError, IndexError, StopIteration, TypeError):
         return tr('Эффект не найден в данных игры.')
@@ -219,11 +219,11 @@ def law_effect(sid,level):
     def number(m):
         index=int(m[1])
         if code.startswith('dungeon_') and index==0 and ('раз(а)' in text or 'times' in text):
-            return f'{1+float(bonuses[0]["parameters"][-1]):g}'.replace('.',',')
+            return display_number(1+float(bonuses[0]["parameters"][-1]))
         if code in ('dungeon_18','dungeon_31','human_23','demon_23') and index==2:index=-1
         value=abs(float(bonuses[index]['parameters'][-1]))
         if text[m.end():].startswith('%') and value<=1:value*=100
-        return f'{value:g}'.replace('.',',')
+        return display_number(value)
     return re.sub(r'\{(\d+)\}',number,text)
 
 

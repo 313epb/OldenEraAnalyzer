@@ -52,7 +52,12 @@ internal static class Launcher {
             using (var app = Process.Start(start)) {
                 string errors = app.StandardError.ReadToEnd();
                 app.WaitForExit();
-                if (app.ExitCode != 0) throw new Exception(errors.Length == 0 ? "Не удалось открыть приложение." : errors);
+                if (app.ExitCode != 0) {
+                    string language = Path.Combine(data, "language.txt");
+                    bool english = File.Exists(language) && File.ReadAllText(language).Trim() == "en";
+                    string fallback = english ? "Could not start Logger." : "Не удалось открыть приложение.";
+                    throw new Exception(errors.Length == 0 ? fallback : errors);
+                }
             }
             return 0;
         } catch (Exception ex) {

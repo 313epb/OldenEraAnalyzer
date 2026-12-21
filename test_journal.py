@@ -21,6 +21,60 @@ class LanguageTests(unittest.TestCase):
             loc.SETTING.write_text('invalid',encoding='ascii')
             self.assertEqual(loc.read_language(),'ru')
 
+    def test_english_ui_catalog(self):
+        import ast
+        from pathlib import Path
+        import localization as loc
+        from unittest.mock import patch
+        root=Path(__file__).parent
+        build=ast.parse((root/'build_portable.py').read_text(encoding='utf8'))
+        # Read the package list without executing the Windows build script.
+        manifest=next(n.value for n in build.body if isinstance(n,ast.Assign)
+                      and getattr(n.targets[0],'id',None)=='MODULES')
+        modules=ast.literal_eval(manifest.func.value).split()
+        with patch.object(loc,'LANG','en'):
+            for module in modules:
+                tree=ast.parse((root/(module+'.py')).read_text(encoding='utf8'))
+                for call in ast.walk(tree):
+                    if not isinstance(call,ast.Call) or getattr(call.func,'id',None)!='tr':continue
+                    if not isinstance(call.args[0],ast.Constant):continue
+                    text=call.args[0].value
+                    self.assertNotRegex(loc.tr(text),'[а-яА-ЯёЁ]',f'{module}:{call.lineno}')
+            for key,value in loc.EN.items():
+                self.assertTrue(value.strip(),key)
+                self.assertNotRegex(value,'[а-яА-ЯёЁ]',key)
+            self.assertEqual(loc.display_number(1.5),'1.5')
+            self.assertEqual(loc.display_title('Карта · Сеть'),'Map · Multiplayer')
+            self.assertEqual(loc.trash_title('12:15 · День 2'),'12:15 · Day 2')
+        with patch.object(loc,'LANG','ru'):
+            self.assertEqual(loc.display_number(1.5),'1,5')
+
+    def test_russian_replay_in_english(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        import localization as loc
+        from steps import timeline
+        ru={'battle_log_player_name':'Игрок','battle_log_spell_used':'Герой {0}\xa0применил заклинание «{1}»',
+            'ice_hero_11':'Лёд, король','spell_name_spec':'Чары','skill_name_2':'Призыв'}
+        en={'battle_log_player_name':'Player','battle_log_spell_used':'{0} cast spell “{1}.”',
+            'ice_hero_11':'Ice King','spell_name_spec':'Charm','skill_name_2':'Summon'}
+        prefix=' '*13
+        line=prefix+'Игрок:  Герой Лёд, король применил заклинание «Чары»'
+        for fn in (loc.translated_names,loc.battle_templates):
+            fn.cache_clear()
+            self.addCleanup(fn.cache_clear)
+        with patch.object(loc,'LANG','en'),patch.object(loc,'game_text',side_effect={'ru':ru,'en':en}.get),patch('steps.art_index',return_value={}):
+            self.assertEqual(loc.display_event(line),prefix+'Player: Ice King cast spell “Charm.”')
+            self.assertEqual(loc.display_event(line.replace('Игрок','Alice')),prefix+'Alice: Ice King cast spell “Charm.”')
+            self.assertEqual(loc.display_name('Призыв (3)'),'Summon (3)')
+            self.assertEqual(loc.display_event(prefix+'Игрок: неизвестно'),prefix+'Игрок: неизвестно')
+            raw=SimpleNamespace(log=[line],frames=[dict(after_event=1)])
+            step=timeline(raw)[-1]
+            self.assertEqual((step['actor'],step['title']),('Ice King','Charm'))
+            self.assertEqual(raw.log,[line])
+        with patch.object(loc,'LANG','ru'):
+            self.assertEqual(loc.display_event(line),line)
+
     def test_english_combat_lines(self):
         from unittest.mock import patch
         from steps import describe,timeline

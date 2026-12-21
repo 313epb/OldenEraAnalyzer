@@ -7,7 +7,8 @@ def archive_heading(title,fac,hero,names):
     multiplayer=title.endswith(' · Сеть')
     title=title.removesuffix(' · Сеть')
     if title=='Jebus Cross':title='JC'
-    parts=[title]
+    from localization import display_title
+    parts=[display_title(title)]
     if multiplayer:parts.append('M')
     parts.extend([names.get(fac+'_name',fac) if fac else '—',names.get(hero,hero) if hero else '—'])
     return ' - '.join(parts)
