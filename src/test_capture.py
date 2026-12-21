@@ -37,7 +37,6 @@ class CaptureTest(unittest.TestCase):
             monitor=Mock(session=s)
             a.Monitor=Mock(return_value=monitor)
             a.find=Mock(return_value=17)
-            a.zone=Mock(return_value=[])
             a.game_seed=Mock(return_value='123')
             transitions=iter([None,'[GameLoading] All players ready','Start new day: 1'])
             def refresh():
@@ -56,6 +55,7 @@ class CaptureTest(unittest.TestCase):
             nodes=[]
             for line in next(a.ROOT.glob('*.jsonl')).read_bytes().splitlines():
                 state=decode(unpack_payload(json.loads(line)),state)
+                if not nodes:self.assertEqual(state['zone'],[0,1,2])
                 nodes.append(state['heroes']['2']['node'])
             self.assertEqual(nodes,[0,1])
             s.day=None

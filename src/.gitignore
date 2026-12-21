@@ -4,6 +4,9 @@
 !/.github/workflows/
 !/.github/workflows/release.yml
 !/README.md
+!/README.en.md
+!/docs/adventure.en.png
+!/docs/battle.en.png
 !/requirements.txt
 !/Logger.cmd
 !/Publish.cmd

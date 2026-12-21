@@ -53,8 +53,10 @@ jobs:
           export GIT_INDEX_FILE="$RUNNER_TEMP/download.index"
           git read-tree --empty
           git read-tree --prefix=src/ HEAD
-          sed 's#](docs/#](#g' README.md > docs/README.md
-          git add -f -- Logger.exe docs/README.md docs/adventure.png docs/battle.png
+          for guide in README.md README.en.md; do
+            sed 's#](docs/#](#g' "$guide" > "docs/$guide"
+          done
+          git add -f -- Logger.exe docs/README.md docs/README.en.md docs/adventure.png docs/battle.png docs/adventure.en.png docs/battle.en.png
           parents=()
           if git ls-remote --exit-code origin refs/heads/download > /dev/null; then
             git fetch --depth=1 origin refs/heads/download

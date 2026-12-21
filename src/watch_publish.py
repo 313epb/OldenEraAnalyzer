@@ -19,7 +19,7 @@ def snapshot():
                     if recursive and not getattr(e,'is_junction',lambda:False)():visit(e.path,True)
                     continue
                 if folder==ROOT and not (e.name.endswith(('.py','.cmd')) or e.name in
-                        ('README.md','requirements.txt','Logger.ico','Launcher.cs')):continue
+                        ('README.md','README.en.md','requirements.txt','Logger.ico','Launcher.cs')):continue
                 meta=e.stat(follow_symlinks=False)
                 files.append((e.path,meta.st_mtime_ns,meta.st_size))
     visit(ROOT)

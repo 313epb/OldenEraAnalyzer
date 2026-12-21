@@ -40,6 +40,15 @@ class LanguageTests(unittest.TestCase):
 
 
 class JournalTests(unittest.TestCase):
+    def test_local_replay_beyond_legacy_start_zone(self):
+        from scouting import turn
+        first=dict(zone=[0,1],new=[0],day=1,time=1,heroes={},battle=False,res={},active='-1')
+        second=dict(first,new=[8],time=2)
+        third=dict(first,new=[10],day=2,time=3)
+        self.assertEqual(turn([first],1)[2],{0})
+        self.assertEqual(turn([first,second,third],1)[2:4],({0,8},{8}))
+        self.assertEqual(turn([first,second,third],2)[2],{0,8,10})
+
     def test_fountain_variant_caption(self):
         from unittest.mock import patch
         from scout_map import caption

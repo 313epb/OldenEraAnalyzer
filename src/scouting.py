@@ -55,7 +55,6 @@ def network_turn(records,start,end):
     return stats,{},seen,set(),{},{}
 
 def turn(records,day):
-    zone=set(records[0]['zone'])
     seen=set(records[0]['new'])
     fresh=set()
     stats={}
@@ -71,7 +70,7 @@ def turn(records,day):
         else:today.append(row)
     for row in settled(today):
         heroes=row['heroes']
-        if prev:fresh.update(set(row['new']) & zone)
+        if prev:fresh.update(row['new'])
         seen.update(row['new'])
         moved=[]
         armies={}
@@ -129,7 +128,7 @@ def turn(records,day):
                 stats[k]['gain'].update(+change)
                 stats[k]['lost'].update(-change)
         prev=row
-    return stats,log,seen & zone,fresh,totals,unknown
+    return stats,log,seen,fresh,totals,unknown
 
 
 from tkinter import messagebox
@@ -513,10 +512,10 @@ class Scouting:
         bar.pack(fill='x',padx=9,pady=7)
         self.progress=label(bar,tr('Выберите запись'),INK,11,True)
         self.progress.pack(side='left')
-        for title,fn in [('+',lambda:self.magnify(1)),('−',lambda:self.magnify(-1)),(tr('Респ'),self.toggle_map)]:
+        for title,fn in [('+',lambda:self.magnify(1)),('−',lambda:self.magnify(-1)),(tr('Все дни'),self.toggle_map)]:
             b=button(bar,title,fn)
             b.pack(side='right',padx=2)
-            if title==tr('Респ'):self.scope=b
+            if title==tr('Все дни'):self.scope=b
         self.barriers=button(bar,tr('▲ Преграды'),self.toggle_blocks,'#edc69c')
         self.barriers.pack(side='right',padx=2)
         self.guard_button=button(bar,tr('⚔ Охрана'),self.toggle_guards,'#ff9986')
@@ -762,11 +761,9 @@ class Scouting:
         self.stamp=path,stat.st_size,stat.st_mtime_ns
         self.path=path
         self.network=self.records[0].get('network',False)
-        if self.network:
-            self.records[0]['zone']={r['point'][1] for r in self.records}
-        if self.records[0].get('multiplayer'):
-            self.records[0]['zone']={n for r in self.records for n in r['new']}
-        self.zone=set(self.records[0]['zone'])
+        # Older local logs store only the starting region in zone.
+        # The exploration history covers every region, just as in multiplayer.
+        self.zone={n for r in self.records for n in r['new']}
         mapstamp=self.atlas_stamp(path)
         if not same or mapstamp!=self.mapstamp:
             atlas=unpack_payload(json.loads(path.with_suffix('.map.json').read_bytes())) if mapstamp else {}
@@ -826,7 +823,7 @@ class Scouting:
         w=self.records[0]['w']
         self.zone_frame=bounds(self.zone,w)
         # Size the viewport once for the day; only the fog changes during playback.
-        explored={n for r in self.records if r['day']<=self.day for n in r['new'] if n in self.zone}
+        explored={n for r in self.records if r['day']<=self.day for n in r['new']}
         self.day_frame=bounds(explored or self.zone,w)
         self.cache.clear()
         if not keep:
@@ -890,7 +887,7 @@ class Scouting:
         self.segment=run['path'] if run else []
         self.current_cast=run.get('casts') if run else None
         self.cast_target=run.get('target') if run else None
-        self.new_cells=({n for r in self.records[left:end] for n in r['new']} & self.zone
+        self.new_cells=({n for r in self.records[left:end] for n in r['new']}
                         if run else self.fresh)
         if not i and not self.overview:self.new_cells=set()
         stamp=self.records[end-1]['time']
@@ -957,7 +954,7 @@ class Scouting:
         if run and run.get('stat_change') and not self.current_cast and not run.get('law_change'):detail=tr('Характеристики героя')
         if self.network:detail=tr('Свои взаимодействия')
         self.progress.config(text=f'{desc}   ·   {detail}')
-        self.info.config(text=f"{display_title(self.records[0]['title'])}   {tr('/   День')} {self.day}    {tr('·    Разведано')} {len(self.seen)} {tr('из')} {len(self.zone)}  ({len(self.seen)/max(1,len(self.zone)):.1%})")
+        self.info.config(text=f"{display_title(self.records[0]['title'])} {tr('· День')} {self.day} {tr('· Открыто')} {len(self.seen)} {tr('клеток')}")
         if self.records[0].get('multiplayer'):
             self.info.config(text=f"{display_title(self.records[0]['title'])} {tr('· День')} {self.day} {tr('· Сторона')} {self.records[0]['owner']+1} {tr('· Открыто')} {len(self.seen)} {tr('клеток')}")
         if self.network:
@@ -1276,7 +1273,7 @@ class Scouting:
     def toggle_map(self):
         self.cancel_wheel()
         self.full=not self.full
-        self.scope.config(text=tr('Разведка') if self.full else tr('Респ'))
+        self.scope.config(text=tr('Этот день') if self.full else tr('Все дни'))
         self.zoom=1
         self.draw()
 
