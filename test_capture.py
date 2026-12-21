@@ -74,8 +74,11 @@ class CaptureTest(unittest.TestCase):
                 dict(units=[u],active=7,secondary_queue=[7]),dict(units=[u]),
                 dict(units=[dict(u,top_hp=0)],queue=[7])]
         mark_summons(frames)
-        self.assertEqual([list(initiative_entries(f,{v['uid']:v for v in f['units']})) for f in frames],
-                         [[],[('Призыв',7)],[('Далее',7)],[('Ход',7)],[],[]])
+        for lang,labels in [('ru',('Призыв','Далее','Ход')),('en',('Summon','Next','Turn'))]:
+            with self.subTest(lang=lang),patch('localization.LANG',lang):
+                summon,next_up,turn=labels
+                self.assertEqual([list(initiative_entries(f,{v['uid']:v for v in f['units']})) for f in frames],
+                                 [[],[(summon,7)],[(next_up,7)],[(turn,7)],[],[]])
 
     def test_spell_object_lifetime_and_visibility(self):
         spec=importlib.util.spec_from_file_location('positions_test',Path(__file__).with_name('positions.py'))
