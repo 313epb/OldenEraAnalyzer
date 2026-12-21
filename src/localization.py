@@ -174,6 +174,7 @@ EN={
     'Восстановить разбежку': 'Restore adventure',
     'Импорт партии': 'Import game',
     'Все записи уже есть в архиве.': 'All recordings already imported.',
+    'Боёв в архиве:': 'Battles in archive:',
     'Добавлено файлов:': 'Files added:',
     'Ошибка импорта': 'Import failed',
     'Партия экспортирована': 'Game exported',
