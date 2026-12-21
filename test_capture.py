@@ -334,6 +334,11 @@ showLastDayMode: False
             self.assertIsNone(s.active)
 
     def test_placement_is_saved_while_log_is_still_loading(self):
+        for network in (False,True):
+            with self.subTest(network=network):
+                self.check_early_frame(network)
+
+    def check_early_frame(self,network):
         import threading
         spec=importlib.util.spec_from_file_location('early_direct',Path(__file__).with_name('direct.py'))
         recorder=importlib.util.module_from_spec(spec)
@@ -344,7 +349,10 @@ showLastDayMode: False
         log_ready=threading.Event()
         tracker=positions.Tracker.return_value
         tracker.tick.side_effect=lambda view,seq:written.set() if not view else None
-        def delayed_log():
+        calls=[]
+        def delayed_log(quick=False):
+            calls.append(quick)
+            if len(calls)==1:raise RuntimeError('UI loading')
             if not written.wait(2):raise RuntimeError('journal blocked the first frame')
             log_ready.set()
             return 82
@@ -358,9 +366,14 @@ showLastDayMode: False
             recorder.q=lambda address:0
             recorder.EndSignal=Mock()
             recorder.EndSignal.return_value.ended.side_effect=log_ready.is_set
-            monitor.return_value.session.local=True
-            monitor.return_value.read.return_value={'key':'session'}
+            monitor.return_value.session.local=not network
+            monitor.return_value.session.side=1
+            info={'key':'session'}
+            if network:info.update(multiplayer=True,owner=1,battle_side=0)
+            monitor.return_value.read.return_value=info
             recorder.record()
+            self.assertEqual(calls,[True,True])
+            if network:modules['fairplay'].bind_session.assert_called_once_with(monitor.return_value.session)
             self.assertTrue(written.is_set())
             self.assertEqual(tracker.tick.call_args_list[0],unittest.mock.call(0,0))
             self.assertEqual(tracker.b,51)
