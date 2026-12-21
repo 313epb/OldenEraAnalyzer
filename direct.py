@@ -192,7 +192,7 @@ def record(b=0):
      cache=blocks
      sig=refs
      for entry in cursor.delta((k[0],v) for k,v in blocks.items()):
-      if '«Оковы»' in entry['text']:tracker.effects.append(entry['text'])
+      if '«Оковы»' in entry['text'] or '“Shackles' in entry['text']:tracker.effects.append(entry['text'])
       entry['observed']=datetime.datetime.now().isoformat(timespec='milliseconds')
       require_play(world)
       out.write(json.dumps(entry,ensure_ascii=False,separators=(',',':'))+'\n')

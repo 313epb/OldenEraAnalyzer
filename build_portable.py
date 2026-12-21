@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parent
 PUBLISH = ROOT / 'publish'
 ARCHIVE = PUBLISH / 'OldenEra-Win64.zip'
 MODULES = """
-banks fairplay equipment hero_doll updater app_paths action_view adventure logger artifact_effects battle_stats campaigns cast_sync
+localization banks fairplay equipment hero_doll updater app_paths action_view adventure logger artifact_effects battle_stats campaigns cast_sync
 cursor damage direct factions forecast game_assets game_process guard_log
 landmarks moves oe_log positions relief replay scout_archive scout_icons
 scout_journal scout_map scouting shackles steps terrain transfer target_window

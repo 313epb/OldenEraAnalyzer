@@ -1,6 +1,6 @@
 import json,re
 from datetime import datetime
-CAST=re.compile(r'(применил[аи]? заклинание|использовал[аи]? способность) «([^»]+)»')
+CAST=re.compile(r'(применил[аи]? заклинание|использовал[аи]? способность|cast spell|used ability) [«“]([^»”]+?)[.]?[»”]')
 def metrics(frame):
  data={}
  for i,h in enumerate(frame['heroes']):

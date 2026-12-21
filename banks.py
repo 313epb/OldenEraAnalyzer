@@ -1,3 +1,4 @@
+from localization import tr
 """Local inspection sizes and confirmed visits to empty banks."""
 import json
 from functools import lru_cache
@@ -36,13 +37,13 @@ def rewards():
                         if r['rewardType'] not in ('HeroUnitsReward','SideResReward'):continue
                         unit,num=r['parameters'][:2]
                         if r['rewardType']=='SideResReward':unit='resource_'+unit
-                        result[row['id'],level]=(unit,int(num),' + артефакты' if row['id']=='dragon_utopia' else '')
+                        result[row['id'],level]=(unit,int(num),tr(' + артефакты') if row['id']=='dragon_utopia' else '')
                 options=[result.get((row['id'],i)) for i in range(1,len(row['variants'])+1)]
                 if options and all(options) and len({o[0] for o in options})==1:
                     result[row['id'],None]=(options[0][0],None,'')
         for row in rows('DB/objects_logic/hires/barracks.json'):
             for group in row['unitsData']['units'][:1]:
-                result[row['id'],None]=(group['sids'][0],group['weeklyIncrement'],' в неделю')
+                result[row['id'],None]=(group['sids'][0],group['weeklyIncrement'],tr(' в неделю'))
     except (ImportError,OSError,RuntimeError,KeyError,IndexError,TypeError,ValueError):pass
     return result
 
@@ -50,7 +51,7 @@ def rewards():
 def reward(sid,level=None,stock=None):
     data=rewards().get((sid.removeprefix('custom_'),level or None))
     if data and stock is not None and sid.startswith('barracks_'):
-        return data[0],stock,' доступно'
+        return data[0],stock,tr(' доступно')
     return data
 
 

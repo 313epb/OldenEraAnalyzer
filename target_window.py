@@ -1,8 +1,10 @@
+from localization import tr
 """Archive-based comparison of enemy attacks with ordinary attack options."""
 import json,re,tkinter as tk,webbrowser
 from functools import lru_cache
 from tkinter import ttk
 from replay import name,number
+from localization import display_name
 from steps import timeline
 from damage import profile,predict
 from moves import options
@@ -19,8 +21,9 @@ def attacks(raw):
         if step['kind']!='attack':continue
         for line in raw.log[step['start']-1:step['end']]:
             m=re.search(r'Нейтральная армия:\s+Отряд «(.+?)» атаковал отряд «(.+?)»',line)
+            if not m:m=re.search(r'(?:Neutral Squad|Neutral opponent):\s+(.+?) attacked (.+?)\.$',line)
             if m:
-                yield step['start'],step['end'],*m.groups()
+                yield step['start'],step['end'],*map(display_name,m.groups())
                 break
 
 def match(units,side,title,active=None):
@@ -51,20 +54,20 @@ class TargetWindow:
     def __init__(self,app):
         self.app=app
         self.win=w=tk.Toplevel(app.w,bg='#141f2d')
-        w.title('Разбор целей ИИ')
+        w.title(tr('Разбор целей ИИ'))
         w.geometry('805x660')
         w.minsize(630,430)
         nav=tk.Frame(w,bg=w['bg'])
         nav.pack(fill='x',padx=14,pady=10)
-        for title,fn in [('◀',lambda:self.shift(-1)),('▶',lambda:self.shift(1)),('К атаке',self.jump)]:
+        for title,fn in [('◀',lambda:self.shift(-1)),('▶',lambda:self.shift(1)),(tr('К атаке'),self.jump)]:
             tk.Button(nav,text=title,command=fn,bg='#32495c',fg='white',relief='flat',padx=12).pack(side='left',padx=3)
         self.current=tk.BooleanVar(w,value=bool(app.follow))
-        tk.Checkbutton(nav,text='Текущая позиция',variable=self.current,command=self.render,bg=w['bg'],fg='white',selectcolor='#32495c',activebackground=w['bg'],activeforeground='white').pack(side='right')
+        tk.Checkbutton(nav,text=tr('Текущая позиция'),variable=self.current,command=self.render,bg=w['bg'],fg='white',selectcolor='#32495c',activebackground=w['bg'],activeforeground='white').pack(side='right')
         self.title=tk.Label(nav,bg=w['bg'],fg='#f6c56a',font=('Segoe UI',11,'bold'))
         self.title.pack(side='left',padx=10)
         links=tk.Frame(w,bg=w['bg'])
         links.pack(side='bottom',fill='x',padx=14,pady=7)
-        for caption,url in [('Правила боя · официальная вики ↗','https://wiki.hoodedhorse.com/Heroes_of_Might_and_Magic_Olden_Era/Combat_System'),('Приманки · Heavenly Forge ↗','https://heavenlyforge.gg/guides/beginner/piles-a-une-unite')]:
+        for caption,url in [(tr('Правила боя · официальная вики ↗'),'https://wiki.hoodedhorse.com/Heroes_of_Might_and_Magic_Olden_Era/Combat_System'),(tr('Приманки · Heavenly Forge ↗'),'https://heavenlyforge.gg/guides/beginner/piles-a-une-unite')]:
             tk.Button(links,text=caption,command=lambda u=url:webbrowser.open(u),fg='#69d9d4',bg=w['bg'],relief='flat',cursor='hand2').pack(side='left')
         from hero_doll import framed
         rim=framed(w)
@@ -109,27 +112,27 @@ class TargetWindow:
         if reviewing:
             item=self.items[self.index]
             start,end,actor,target=item
-            self.title.config(text=f'Атака {self.index+1} из {len(self.items)}   ·   События {start}–{end}')
-            put(f'По журналу   {actor}   →   {target}','gold')
+            self.title.config(text=f'{tr('Атака')} {self.index+1} {tr('из')} {len(self.items)}   {tr('·   События')} {start}–{end}')
+            put(f'{tr('По журналу')}   {actor}   →   {target}','gold')
             f,a,victim=position(self.raw,item)
-            if f:put(f"Позиция перед действием, после события {f['after_event']}. Ответные удары исключены.",'dim')
+            if f:put(f"{tr('Позиция перед действием, после события')} {f['after_event']}{tr('. Ответные удары исключены.')}",'dim')
         else:
-            self.title.config(text='Текущая позиция')
+            self.title.config(text=tr('Текущая позиция'))
             a=next_enemy(f)
-            if not self.items:put('В журнале пока нет обычных атак нейтральной армии.','dim')
-            if a:put(f"По очереди · {name(a)} × {number(a)}   {a['cell']}   •   Позиция ещё может измениться",'gold')
-            else:put('В очереди нет видимых противников.','dim')
+            if not self.items:put(tr('В журнале пока нет обычных атак нейтральной армии.'),'dim')
+            if a:put(f"{tr('По очереди ·')} {name(a)} × {number(a)}   {a['cell']}   {tr('•   Позиция ещё может измениться')}",'gold')
+            else:put(tr('В очереди нет видимых противников.'),'dim')
         groups=candidates(self.raw,f,a)
         if groups:
             ranked=rank(f,a,groups)
             by_id={u['uid']:u for u in f['units']}
             best=by_id[ranked[0]['uid']]
             verified=reviewing and f['after_event']==start-1 and a['uid']==f.get('active') and victim is not None
-            verdict=('совпало' if best is victim else 'промах') if verified else ('вне проверки' if reviewing else 'если атакует сейчас')
-            put(f"Прогноз  →  {name(best)} {tuple(best['cell'])}   ·   {verdict}",'blue' if not verified or best is victim else 'gold')
-            put('Выше в списке — выгоднее обмен для ИИ по модели. Учитываем ценность потерь, урон и риск ответа.','dim')
-            put('Обычная атака · оценка по всем доступным клеткам удара','blue')
-            put('Цель и клетка\tУрон\tПогибнет\tОтвет, HP\tПотери ИИ','dim')
+            verdict=(tr('совпало') if best is victim else tr('промах')) if verified else (tr('вне проверки') if reviewing else tr('если атакует сейчас'))
+            put(f"{tr('Прогноз  →')}  {name(best)} {tuple(best['cell'])}   ·   {verdict}",'blue' if not verified or best is victim else 'gold')
+            put(tr('Выше в списке — выгоднее обмен для ИИ по модели. Учитываем ценность потерь, урон и риск ответа.'),'dim')
+            put(tr('Обычная атака · оценка по всем доступным клеткам удара'),'blue')
+            put(tr('Цель и клетка\tУрон\tПогибнет\tОтвет, HP\tПотери ИИ'),'dim')
             for item in ranked:
                 u=by_id[item['uid']]
                 rows=groups.get(u['uid'])
@@ -139,24 +142,24 @@ class TargetWindow:
             if victim and victim['uid'] in groups:
                 rows=groups[victim['uid']]
                 reasons=[]
-                if len(groups)==1:reasons.append('Единственная доступная цель обычной атаки.')
-                if all(p.get('counter_possible') is False for p in rows):reasons.append('Модель не ожидает ответного удара.')
-                if min(p['kills'][0] for p in rows)>=number(victim):reasons.append('Даже минимального урона хватает на весь отряд.')
-                elif max(p['kills'][1] for p in rows)>=number(victim):reasons.append('Есть шанс уничтожить весь отряд.')
-                if victim['uid'] in (f.get('secondary_queue') or []):reasons.append('Цель ожидает хода.')
+                if len(groups)==1:reasons.append(tr('Единственная доступная цель обычной атаки.'))
+                if all(p.get('counter_possible') is False for p in rows):reasons.append(tr('Модель не ожидает ответного удара.'))
+                if min(p['kills'][0] for p in rows)>=number(victim):reasons.append(tr('Даже минимального урона хватает на весь отряд.'))
+                elif max(p['kills'][1] for p in rows)>=number(victim):reasons.append(tr('Есть шанс уничтожить весь отряд.'))
+                if victim['uid'] in (f.get('secondary_queue') or []):reasons.append(tr('Цель ожидает хода.'))
                 if len(groups)>1 and max(p['damage'][1] for p in rows)<max(p['damage'][1] for g in groups.values() for p in g):
-                    reasons.append('По другой цели верхняя граница урона выше.')
-                put(' '.join(reasons) or 'Однозначного преимущества по этим признакам не видно.','blue')
-            elif reviewing:put('Цель из журнала не удалось однозначно сопоставить с расчётом.','gold')
-        else:put('Для сравнения целей не хватает данных или модель не нашла обычных атак.','dim')
+                    reasons.append(tr('По другой цели верхняя граница урона выше.'))
+                put(' '.join(reasons) or tr('Однозначного преимущества по этим признакам не видно.'),'blue')
+            elif reviewing:put(tr('Цель из журнала не удалось однозначно сопоставить с расчётом.'),'gold')
+        else:put(tr('Для сравнения целей не хватает данных или модель не нашла обычных атак.'),'dim')
         if a:
             ai=profile(a['unit']).get('ai')
             try:cfg=[settings(l).get(f'{ai}_{l}') for l in ('simple','normal','hard')]
             except (OSError,ValueError,KeyError):cfg=[]
             if cfg and all(cfg):
-                put('\nНастройки игры · '+str(ai),'blue')
-                put('Фактор\tЛегко\tНорма\tТяжело','dim')
-                for desc,key in [('Убийство существа','killValue'),('Уничтожение отряда','killStackValue'),('Эффективный урон','damageEffectiveValue'),('Ответный урон','effectiveCounterDamageValue'),('Цель без ответа','targetNoCounterValue'),('Цель ждёт','targetWaitValue'),('Слабый отряд','targetLowPowerValue'),('Блокировка стрелков','blockRangersValue')]:
+                put(tr('\nНастройки игры · ')+str(ai),'blue')
+                put(tr('Фактор\tЛегко\tНорма\tТяжело'),'dim')
+                for desc,key in [(tr('Убийство существа'),'killValue'),(tr('Уничтожение отряда'),'killStackValue'),(tr('Эффективный урон'),'damageEffectiveValue'),(tr('Ответный урон'),'effectiveCounterDamageValue'),(tr('Цель без ответа'),'targetNoCounterValue'),(tr('Цель ждёт'),'targetWaitValue'),(tr('Слабый отряд'),'targetLowPowerValue'),(tr('Блокировка стрелков'),'blockRangersValue')]:
                     put(desc+'\t'+'\t'.join(str(c.get(key,'—')) for c in cfg))
-        put('Источник — Core.zip / DB/ai_battle. Сложность в записи неизвестна. Коэффициенты применяются к разным величинам, складывать их напрямую нельзя. Внутренние оценки ИИ не записаны.','dim')
+        put(tr('Источник — Core.zip / DB/ai_battle. Сложность в записи неизвестна. Коэффициенты применяются к разным величинам, складывать их напрямую нельзя. Внутренние оценки ИИ не записаны.'),'dim')
         t.config(state='disabled')

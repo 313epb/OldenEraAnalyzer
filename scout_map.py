@@ -1,3 +1,4 @@
+from localization import tr
 """Adventure map and route overlays. Only draw cells revealed at this step."""
 import tkinter as tk
 from functools import lru_cache
@@ -25,10 +26,10 @@ def project(node,w,frame,scale,ox,oy):
 
 # School order from DB/objects_logic/magic_mines.
 AMPLIFIERS={
-    'magic_amplifier_1':('Усилитель магии ночи','#c395ff'),
-    'magic_amplifier_2':('Усилитель магии дня','#ffce62'),
-    'magic_amplifier_3':('Усилитель арканной магии','#91baff'),
-    'magic_amplifier_4':('Усилитель первородной магии','#ff8165'),
+    'magic_amplifier_1':(tr('Усилитель магии ночи'),'#c395ff'),
+    'magic_amplifier_2':(tr('Усилитель магии дня'),'#ffce62'),
+    'magic_amplifier_3':(tr('Усилитель арканной магии'),'#91baff'),
+    'magic_amplifier_4':(tr('Усилитель первородной магии'),'#ff8165'),
 }
 FRAMES={
     'Банк':('#ff895c','jousting_range'),
@@ -65,8 +66,8 @@ def category(sid):
 
 def caption(sid):
     if sid in AMPLIFIERS:return AMPLIFIERS[sid][0]
-    if sid=='fountain_2':return labels().get('fountain_2_name') or labels().get('fountain_name','Фонтан')
-    return labels().get(sid+'_name',labels().get(sid,'Город' if sid.endswith('_city') else sid.replace('_',' ')))
+    if sid=='fountain_2':return labels().get('fountain_2_name') or labels().get('fountain_name',tr('Фонтан'))
+    return labels().get(sid+'_name',labels().get(sid,tr('Город') if sid.endswith('_city') else sid.replace('_',' ')))
 
 @lru_cache(maxsize=24)
 def layout(anchors,targets,scale):
@@ -238,7 +239,7 @@ class Map(tk.Canvas):
             col=x0+int((x-ox)//scale)
             row=z1-int((y-oy)//scale)
             if 0<=col<w and row*w+col in blocked:
-                hits.append(('', 'Преграда · клетка занята'))
+                hits.append(('', tr('Преграда · клетка занята')))
         if not hits:return
         sid,title=hits[0]
         effect=artifact_effect(sid)
@@ -473,7 +474,7 @@ class Map(tk.Canvas):
         else:
             self.create_oval(sx-17,sy-17,sx+17,sy+17,fill=BASE,outline='#557387',tags='compass')
             self.create_polygon(sx,sy-14,sx-6,sy-2,sx,sy-5,sx+6,sy-2,fill=GOLD,tags='compass')
-            self.create_text(sx,sy+6,text='С',fill=INK,font=('Segoe UI',9,'bold'),tags='compass')
+            self.create_text(sx,sy+6,text=tr('С'),fill=INK,font=('Segoe UI',9,'bold'),tags='compass')
             self.tag_raise('compass','fog')
         self.compass_xy=sx,sy
         self.visible_layer=layer
@@ -494,7 +495,7 @@ class Map(tk.Canvas):
                 r=scale*.48
                 item=scene.item('polygon',x-r,y+r*.7,x-r*.3,y-r,x+r*.1,y-r*.22,x+r*.45,y-r*.55,x+r,y+r*.7,
                                          fill='#81756c',outline='#e3caa2',tags='rock')
-                self.mapping[item]=('', 'Скала · клетка занята')
+                self.mapping[item]=('', tr('Скала · клетка занята'))
             if getattr(view,'heights',None):
                 # Compute elevation boundaries once per atlas, then filter by fog.
                 cached=getattr(self,'cliffs',None)
@@ -509,10 +510,10 @@ class Map(tk.Canvas):
                     dx,dy=(by-ay)/2,(bx-ax)/2
                     if ramp:
                         line=scene.item('line',ax,ay,bx,by,fill=MINT,width=max(2,scale*.20),dash=(3,2),tags='slope')
-                        self.mapping[line]=('', 'Спуск / подъём')
+                        self.mapping[line]=('', tr('Спуск / подъём'))
                     else:
                         line=scene.item('line',x-dx,y-dy,x+dx,y+dy,fill='#edac68',width=max(2,scale*.19),tags='cliff')
-                        self.mapping[line]=('', 'Обрыв · перепад высоты')
+                        self.mapping[line]=('', tr('Обрыв · перепад высоты'))
         for k,st in sorted(view.stats.items(),key=lambda i:i[0]==view.key):
             path=view.segment if k==view.key and view.segment else st['route']
             active=k==view.key
@@ -537,8 +538,8 @@ class Map(tk.Canvas):
             gx,gy=xy(gate)
             side=1 if gate==town-2*w else -1
             inset=max(1.7*scale,16)
-            for key,px,py,title in ((visitor,gx,gy,'У ворот'),
-                                    (resident,gx+side*inset,gy-inset,'В городе')):
+            for key,px,py,title in ((visitor,gx,gy,tr('У ворот')),
+                                    (resident,gx+side*inset,gy-inset,tr('В городе'))):
                 if key is None:empty.append((px,py,title))
                 else:slots[key]=(px,py,title)
         anchors=tuple((*(slots[k][:2] if k in slots else xy(n)),badge) for k,n in heroes)
@@ -597,7 +598,7 @@ class Map(tk.Canvas):
             x,y=xy(node)
             r=scale*.5
             item=scene.item('rectangle',x-r,y-r,x+r,y+r,outline='#8a7962',fill='#433b32',tags='site_cell')
-            self.mapping[item]=(sid,caption(sid)+' · Занятая клетка')
+            self.mapping[item]=(sid,caption(sid)+tr(' · Занятая клетка'))
         for node in set(bodies)|set(guards)|view.blocked:approaches.pop(node,None)
         anchors+=tuple(fixed.values())+tuple((*xy(n),scale) for n in approaches)
         targets=tuple((*xy(n),size+2 if category(sid) in FRAMES else max(12,size-3)) for n,sid,_,_ in movable)
@@ -626,7 +627,7 @@ class Map(tk.Canvas):
                 r=d/2
                 item=scene.item('polygon',px,py-r,px+r,py,px,py+r,px-r,py,fill=SKY,outline=border)
             bank_empty=(n,sid) in getattr(view,'empty_banks',())
-            status_text='Посещено · Пусто' if bank_empty else 'Собрано'
+            status_text=tr('Посещено · Пусто') if bank_empty else tr('Собрано')
             if gone:
                 r=d*.39
                 strike=scene.item('line',px-r,py+r,px+r,py-r,fill='#edf3fa',width=max(2,d*.10),tags='collected')
@@ -634,13 +635,13 @@ class Map(tk.Canvas):
             if new and not gone and kind in FRAMES:
                 r=d*.36
                 scene.item('oval',px+r-2,py-r-2,px+r+2,py-r+2,outline=BASE,fill=MINT)
-            prefix=kind+' · ' if kind in FRAMES and sid not in AMPLIFIERS else ''
-            self.mapping[item]=(sid,prefix+caption(sid)+(f' ×{count}' if count else '')+('  ·  '+status_text if gone or bank_empty else '  ·  открыто' if new else ''))
+            prefix=tr(kind)+' · ' if kind in FRAMES and sid not in AMPLIFIERS else ''
+            self.mapping[item]=(sid,prefix+caption(sid)+(f' ×{count}' if count else '')+('  ·  '+status_text if gone or bank_empty else tr('  ·  открыто') if new else ''))
             level=getattr(view,'bank_sizes',{}).get(bank_mark(n,sid))
             prize=reward(sid,level,getattr(view,'hire_stock',{}).get(bank_mark(n,sid))) if kind in ('Банк','Нычка','Трофеи') and not (bank_empty or gone) else None
             if prize:self.prizes[item]=(prize[0],None,'') if kind=='Нычка' else prize
             if level is not None:
-                title=prefix+caption(sid)+(f' ({level})' if level else ' · размер не определён')
+                title=prefix+caption(sid)+(f' ({level})' if level else tr(' · размер не определён'))
                 if gone or bank_empty:title+=' · '+status_text
                 self.mapping[item]=(sid,title)
                 bx,by=px+(-1 if n not in mirrored else 1)*d*.38,py-d*.38
@@ -652,7 +653,7 @@ class Map(tk.Canvas):
             x,y=xy(node)
             r=max(2,scale*.37)
             item=scene.item('rectangle',x-r,y-r,x+r,y+r,outline=MINT,fill='#1d4746',tags='bank_entry')
-            self.mapping[item]=(sites[0],'Подход · '+' / '.join(map(caption,sites)))
+            self.mapping[item]=(sites[0],tr('Подход · ')+' / '.join(map(caption,sites)))
         scene.surface=None
         flat=None
         if surface:
@@ -670,7 +671,7 @@ class Map(tk.Canvas):
                                         width=max(1,r*.17),fill='#aab4bf',tags='completed'))
             for color,weight in ((BASE,5),(INK,2)):
                 parts.append(scene.item('line',x-r,y+r*.48,x+r,y-r*.48,fill=color,width=weight,tags='completed'))
-            for part in parts:self.mapping[part]=('', 'Бой пройден')
+            for part in parts:self.mapping[part]=('', tr('Бой пройден'))
         for node,guard in guards.items():
             x,y=xy(node)
             zone=[]
@@ -690,7 +691,7 @@ class Map(tk.Canvas):
                                               width=max(1,r*.17),fill=GOLD,tags='guard'))
             for part in parts:
                 self.guard_zones[part]=zone,guard
-                self.mapping[part]=('', 'Охрана')
+                self.mapping[part]=('', tr('Охрана'))
         if getattr(view,'current_cast',None) and view.segment and view.segment[0] in view.seen:
             from scouting import spell_title
             x,y=xy(view.segment[0])
@@ -708,7 +709,7 @@ class Map(tk.Canvas):
         for x,y,title in empty:
             r=max(3,min(7,scale*.37))
             mark=scene.item('oval',x-r,y-r,x+r,y+r,fill=BASE,outline=GOLD,width=1,tags='city_slot')
-            self.mapping[mark]=('',title+' · нет отмеченного героя')
+            self.mapping[mark]=('',title+tr(' · нет отмеченного героя'))
         for k,node in sorted(heroes,key=lambda entry:entry[0]==view.key):
             x,y=xy(node)
             sid=view.stats[k]['hero']['sid']
@@ -725,11 +726,11 @@ class Map(tk.Canvas):
             else:item=scene.item('oval',x-10,y-10,x+10,y+10,fill=BASE,outline=color,tags=tags)
             name=labels().get(sid,sid)
             if node in approaches:
-                name+=' · У входа · '+' / '.join(map(caption,approaches[node]))
+                name+=tr(' · У входа · ')+' / '.join(map(caption,approaches[node]))
                 r=size/2+1
                 scene.item('oval',x-r,y-r,x+r,y+r,outline=MINT,width=2,tags='bank_hero')
             if k in slots:
-                name+=' · '+title+' (оценка)'
+                name+=' · '+title+tr(' (оценка)')
             self.mapping[item]=(sid,name)
             self.hero_items[item]=k
             if portrait:x,y=x+size*.36,y+size*.36
@@ -741,7 +742,7 @@ class Map(tk.Canvas):
             tx,ty=xy(target)
             r=max(scale*.6,badge*.66)
             scene.item('oval',tx-r,ty-r,tx+r,ty+r,outline=LILAC,width=2,dash=(5,3),tags='cast_target')
-            scene.item('text',tx,ty-r-9,text='Цель',fill=LILAC,font=('Segoe UI',9,'bold'),tags='cast_target')
+            scene.item('text',tx,ty-r-9,text=tr('Цель'),fill=LILAC,font=('Segoe UI',9,'bold'),tags='cast_target')
         items=scene.finish()
         # A guard tooltip or an icon position at another scale can change
         # even when this scale draws exactly the same shapes.

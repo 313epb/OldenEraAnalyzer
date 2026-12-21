@@ -1,3 +1,4 @@
+from localization import tr
 """Windows game selection. Enumeration never requests VM access."""
 import ctypes as c
 from ctypes import wintypes as w
@@ -32,7 +33,7 @@ def game_ids():
         kernel.CloseHandle(handle)
 
 def inspect_game(pid,expected=None,reading=False):
-    if not 0<pid<2**32:raise ValueError('Некорректный PID')
+    if not 0<pid<2**32:raise ValueError(tr('Некорректный PID'))
     h=w.HANDLE(kernel.OpenProcess(0x410 if reading else 0x1000,False,pid))
     if not h:raise c.WinError(c.get_last_error())
     try:
@@ -44,10 +45,10 @@ def inspect_game(pid,expected=None,reading=False):
             raise c.WinError(c.get_last_error())
         path=Path(buf.value)
         if stamps[1] or path.name.lower()!=EXE or not (path.parent/CORE).is_file():
-            raise ValueError('Процесс завершён или не найдены ресурсы Olden Era.')
+            raise ValueError(tr('Процесс завершён или не найдены ресурсы Olden Era.'))
         identity=(pid,stamps[0],str(path))
         if expected is not None and identity!=expected:
-            raise ValueError('Игра перезапущена. Выберите процесс заново.')
+            raise ValueError(tr('Игра перезапущена. Выберите процесс заново.'))
         if reading:return h
         return identity
     except Exception:
@@ -58,7 +59,7 @@ def inspect_game(pid,expected=None,reading=False):
 
 def verify(identity):
     if game_ids()!=[identity[0]]:
-        raise ValueError('Для записи нужен один запущенный экземпляр игры. Журнал общий.')
+        raise ValueError(tr('Для записи нужен один запущенный экземпляр игры. Журнал общий.'))
     inspect_game(identity[0],identity)
 
 def environment(identity):
@@ -82,7 +83,7 @@ def claim_recorder(pid, role):
 
 def connect():
     if not os.getenv('OE_PID'):
-        raise RuntimeError('Выберите процесс в логгере')
+        raise RuntimeError(tr('Выберите процесс в логгере'))
     identity=int(os.environ['OE_PID']),int(os.environ['OE_START']),os.environ['OE_GAME']
     verify(identity)
     from campaigns import Monitor
@@ -93,15 +94,15 @@ def connect():
     preparing=(session and session.can_prepare_local()
                and os.getenv('OE_PREPARE_LOCAL')==session.seed)
     if not session or not (session.can_record() or preparing):
-        raise RuntimeError('Не удалось подтвердить свою сторону')
+        raise RuntimeError(tr('Не удалось подтвердить свою сторону'))
     if session.network:
         if os.getenv('OE_NET_OWNER')!=str(session.side) or os.getenv('OE_NET_SEED')!=session.seed:
-            raise RuntimeError('Изменилась сетевая партия')
+            raise RuntimeError(tr('Изменилась сетевая партия'))
         key=os.getenv('OE_CAPTURE_KEY')
         if key and (session.active or {}).get('key')!=key:
-            raise RuntimeError('Свой бой не подтверждён')
+            raise RuntimeError(tr('Свой бой не подтверждён'))
     elif os.getenv('OE_NET_OWNER') is not None:
-        raise RuntimeError('Изменился режим игры')
+        raise RuntimeError(tr('Изменился режим игры'))
     return identity[0],inspect_game(identity[0],identity,True)
 
 
