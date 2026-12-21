@@ -1,3 +1,4 @@
+from localization import tr
 from app_paths import DATA, APP
 """Archive adapter. Original battle data stays immutable."""
 from pathlib import Path
@@ -11,22 +12,17 @@ from scout_journal import compact_line,unpack_payload,BATTLE_FIELDS
 ROOT = DATA / 'Battles'
 URGO = 'Direct-20261216-164215'
 NOTES = {
-    'Direct-20261216-155313': 'Только позиции • время приблизительное, числа на старте',
-    'Direct-20261216-160907': 'Неполная запись • поле до события 35, журнал восстановлен',
-    'Direct-20261216-161610': 'Энергия записана отдельно со второй части боя',
-    'Direct-20261216-162453': 'Отступление • прогноз по сохранённым параметрам',
-    URGO: 'Реконструкция • временные бойцы и бонусы восстановлены',
+    'Direct-20261216-155313': tr('Только позиции • время приблизительное, числа на старте'),
+    'Direct-20261216-160907': tr('Неполная запись • поле до события 35, журнал восстановлен'),
+    'Direct-20261216-161610': tr('Энергия записана отдельно со второй части боя'),
+    'Direct-20261216-162453': tr('Отступление • прогноз по сохранённым параметрам'),
+    URGO: tr('Реконструкция • временные бойцы и бонусы восстановлены'),
 }
 
 @lru_cache(None)
 def labels():
-    try:
-        from game_assets import z
-        return {x['sid']: x['text'] for n in z.namelist()
-                if 'russian/texts/' in n and n.endswith('.json')
-                for x in json.loads(z.read(n).decode('utf-8-sig'), strict=False)['tokens']}
-    except (OSError,ValueError,IndexError):
-        return {}
+    from localization import game_text,LANG
+    return game_text(LANG)
 
 def name(u):
     return labels().get(u['unit']+'_name',u['unit'])
@@ -147,8 +143,8 @@ def mark_summons(frames):
 
 def initiative_entries(frame,units):
     seen=set()
-    for title,ids in [('Ход',[frame.get('active')]),('Далее',frame.get('queue')),
-                      ('Ждут',frame.get('secondary_queue')),('Призыв',frame.get('pending_summons'))]:
+    for title,ids in [(tr('Ход'),[frame.get('active')]),(tr('Далее'),frame.get('queue')),
+                      (tr('Ждут'),frame.get('secondary_queue')),(tr('Призыв'),frame.get('pending_summons'))]:
         for uid in ids or ():
             if uid in seen or uid not in units or number(units[uid])==0:continue
             seen.add(uid)
@@ -157,7 +153,7 @@ def initiative_entries(frame,units):
 class Replay:
     def __init__(self,folder):
         self.folder=folder
-        self.note=NOTES.get(folder.name,'Расчётная модель • базовые атаки')
+        self.note=NOTES.get(folder.name,tr('Расчётная модель • базовые атаки'))
         self.frames=records(folder/'positions.jsonl')
         mark_summons(self.frames)
         self.log=lines(folder/'recovered.txt') or lines(folder/'battle.txt')
@@ -190,8 +186,8 @@ class Replay:
     def at_event(self,n):
         return next((i for i,f in enumerate(self.frames) if f['after_event']>=n),len(self.frames)-1)
     def title(self):
-        if not self.frames:return 'Ожидание данных'
+        if not self.frames:return tr('Ожидание данных')
         h=(self.frames[0].get('heroes') or [None])[0]
         if h:return labels().get(h['hero'],h['hero'])
-        return 'Без данных героя'
+        return tr('Без данных героя')
 

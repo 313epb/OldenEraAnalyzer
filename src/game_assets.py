@@ -1,3 +1,4 @@
+from localization import tr
 from app_paths import DATA, APP
 from pathlib import Path
 import os, zipfile, winreg
@@ -29,5 +30,5 @@ def locate():
     return next((d/CORE for d in candidates() if (d/CORE).is_file()),None)
 
 core=locate()
-if core is None:raise FileNotFoundError('Запустите Olden Era или укажите папку игры в game-folder.txt')
+if core is None:raise FileNotFoundError(tr('Запустите Olden Era или укажите папку игры в game-folder.txt'))
 z=zipfile.ZipFile(core)

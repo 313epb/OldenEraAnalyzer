@@ -4,6 +4,41 @@ import unittest
 from scout_journal import Journal,encode,decode,apply_guards
 
 
+class LanguageTests(unittest.TestCase):
+    def test_language_setting_and_archive_identity(self):
+        import localization as loc
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        with TemporaryDirectory() as tmp,patch.object(loc,'SETTING',Path(tmp)/'language.txt'):
+            self.assertEqual(loc.read_language(),'ru')
+            loc.SETTING.write_text('en',encoding='ascii')
+            self.assertEqual(loc.read_language(),'en')
+            with patch.object(loc,'LANG','en'):
+                self.assertEqual(loc.tr('   Разбежка   '),'   Adventure   ')
+                self.assertEqual(loc.display_title('JC · Сеть'),'JC · Multiplayer')
+                self.assertEqual(loc.tr('  Банк'),'  Bank')
+            loc.SETTING.write_text('invalid',encoding='ascii')
+            self.assertEqual(loc.read_language(),'ru')
+
+    def test_english_combat_lines(self):
+        from unittest.mock import patch
+        from steps import describe,timeline
+        from types import SimpleNamespace
+        from cast_sync import CAST
+        import localization as loc
+        def event(text):return ' '*13+'Player: '+text
+        cast=event('Hero cast spell “Fireball.”')
+        with patch.object(loc,'LANG','en'),patch('steps.art_index',return_value={}),patch.object(loc,'translated_names',return_value={}):
+            self.assertEqual(describe(cast)[:3],('spell','Hero','Fireball'))
+            self.assertEqual(CAST.search(cast)[2],'Fireball')
+            log=[event('A (1) moved.'),event('A (1) attacked B (2).'),event('B (2) took 9 Damage. 1 unit(s) died.')]
+            step=timeline(SimpleNamespace(log=log,frames=[dict(after_event=3)]))[-1]
+            self.assertEqual(step['kind'],'attack')
+            self.assertIn('Damage 9',step['summary'])
+            self.assertIn('Killed 1',step['summary'])
+
+
 class JournalTests(unittest.TestCase):
     def test_fountain_variant_caption(self):
         from unittest.mock import patch

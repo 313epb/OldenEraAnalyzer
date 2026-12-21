@@ -1,3 +1,4 @@
+from localization import tr
 """Shared hover card for the hero at the selected replay instant."""
 import queue, json
 from functools import lru_cache
@@ -14,11 +15,11 @@ DIM='#96acbf'
 BASE='#101c2a'
 # Index into the ordered hero_doll slots. Keep left and right on the corresponding screen sides.
 LAYOUT=[
-    (5,46,58,'Плащ'),(3,132,58,'Голова'),(13,218,58,'Особый'),
-    (0,46,114,'Левая рука'),(1,218,114,'Правая рука'),
-    (7,46,170,'Кольцо I'),(2,132,170,'Доспех'),(8,218,170,'Кольцо II'),
-    (6,89,228,'Пояс'),(4,175,228,'Обувь'),
-    *[(9+i,34+65*i,285,'Предмет '+str(i+1)) for i in range(4)]
+    (5,46,58,tr('Плащ')),(3,132,58,tr('Голова')),(13,218,58,tr('Особый')),
+    (0,46,114,tr('Левая рука')),(1,218,114,tr('Правая рука')),
+    (7,46,170,tr('Кольцо I')),(2,132,170,tr('Доспех')),(8,218,170,tr('Кольцо II')),
+    (6,89,228,tr('Пояс')),(4,175,228,tr('Обувь')),
+    *[(9+i,34+65*i,285,tr('Предмет ')+str(i+1)) for i in range(4)]
 ]
 
 
@@ -26,7 +27,7 @@ def item_name(sid):
     names=labels()
     if sid.startswith(('magic_scroll_artifact_','enchanted_magic_scroll_artifact_')):
         magic=sid.split('magic_scroll_artifact_',1)[1]
-        prefix='Зачарованный свиток' if sid.startswith('enchanted_') else 'Свиток'
+        prefix=tr('Зачарованный свиток') if sid.startswith('enchanted_') else tr('Свиток')
         return prefix+' · '+names.get(magic,names.get(magic+'_name',magic))
     return names.get(sid+'_name',names.get(sid,sid))
 
@@ -145,7 +146,7 @@ def book_pages(hero):
         world[sid]=''
     for sid,level,learned in hero.get('spells') or []:
         page=world if sid in world or sid in world_ids() else battle
-        page[sid]=(f'Ур. {level}' if level else '')+('' if learned else '  ◇')
+        page[sid]=(f'{tr('Ур.')} {level}' if level else '')+('' if learned else '  ◇')
     return world,battle
 
 
@@ -201,8 +202,8 @@ class EffectTip:
         pop.transient(w.winfo_toplevel())
         rim=framed(pop)
         rim.pack()
-        if level and (kind!='item' or level>1):title+=f'  ·  Ур. {level}'
-        for value,color,bold in ((title,GOLD,True),(body or 'Описание недоступно',INK,False),(meta,TEAL,False)):
+        if level and (kind!='item' or level>1):title+=f'  {tr('·  Ур.')} {level}'
+        for value,color,bold in ((title,GOLD,True),(body or tr('Описание недоступно'),INK,False),(meta,TEAL,False)):
             if value:
                 tk.Label(rim,text=value,bg=BASE,fg=color,font=('Segoe UI',10,'bold' if bold else 'normal'),
                          wraplength=304,justify='left').pack(anchor='w',padx=13,pady=(10 if bold else 3,0))
@@ -231,7 +232,7 @@ def row_tips(tree,bar):
 class Laws:
     def __init__(self,parent,make_button):
         self.window=self.data=None
-        self.button=make_button(parent,'Законы',self.toggle)
+        self.button=make_button(parent,tr('Законы'),self.toggle)
         icon_button(self.button,'laws')
         self.button.config(state='disabled')
         self.button.bind('<Unmap>',lambda e:self.hide(),add='+')
@@ -244,7 +245,7 @@ class Laws:
         if self.window:return self.hide()
         if hasattr(self,'before_open'):self.before_open()
         w=self.window=tk.Toplevel(self.button,bg=BASE)
-        w.title('Законы фракции')
+        w.title(tr('Законы фракции'))
         root=self.button.winfo_toplevel()
         w.transient(root)
         w.geometry('400x320'+panel_position(root,320))
@@ -275,12 +276,12 @@ class Laws:
         self.tree.tip.hide()
         self.tree.effects.clear()
         levels=self.data['levels']
-        self.title.config(text=f"Законы  ·  {len(levels)}     Потрачено очков  ·  {self.data['spent']}")
+        self.title.config(text=f"{tr('Законы  ·')}  {len(levels)}     {tr('Потрачено очков  ·')}  {self.data['spent']}")
         self.tree.delete(*self.tree.get_children())
-        if not levels:self.tree.insert('','end',text='  Законы пока не приняты')
+        if not levels:self.tree.insert('','end',text=tr('  Законы пока не приняты'))
         for sid,level in levels.items():
             title=labels().get(sid+'_name',sid)
-            item=self.tree.insert('','end',text='  '+title,values=(f'Ур. {level}',))
+            item=self.tree.insert('','end',text='  '+title,values=(f'{tr('Ур.')} {level}',))
             self.tree.effects[item]=('law',sid,level,title)
 
 
@@ -299,7 +300,7 @@ class SpellBook:
         if not self.window:
             if hasattr(self,'before_open'):self.before_open()
             w=self.window=tk.Toplevel(self.parent,bg=BASE)
-            w.title('Книга магии')
+            w.title(tr('Книга магии'))
             w.transient(self.parent.winfo_toplevel())
             w.protocol('WM_DELETE_WINDOW',self.hide)
             w.bind('<Escape>',lambda e:self.hide())
@@ -318,7 +319,7 @@ class SpellBook:
             self.tabs=ttk.Notebook(rim)
             self.tabs.pack(fill='both',expand=True,padx=6,pady=6)
             self.rows=[]
-            for title in ('Походные','Боевые'):
+            for title in (tr('Походные'),tr('Боевые')):
                 frame=tk.Frame(self.tabs,bg=BASE)
                 self.tabs.add(frame,text=title)
                 tree=ttk.Treeview(frame,style='Inset.Treeview',show='tree',columns=('level',),selectmode='none')
@@ -331,14 +332,14 @@ class SpellBook:
                 self.rows.append(tree)
         names=labels()
         sid=hero['sid']
-        self.title.config(text=f'  {names.get(sid,sid)} · День {day}',image=self.icons.get(sid,32,'portrait',GOLD) or '')
+        self.title.config(text=f'  {names.get(sid,sid)} {tr('· День')} {day}',image=self.icons.get(sid,32,'portrait',GOLD) or '')
         mana=hero.get('mana')
-        self.mana.config(text='Мана  '+(str(mana) if mana is not None else '—'))
+        self.mana.config(text=tr('Мана  ')+(str(mana) if mana is not None else '—'))
         full=hero.get('spells') is not None
         notes=[]
-        if 'world_spells' not in hero:notes.append('Походные — только применённые в записи.')
-        if not full:notes.append('Боевые не записаны.')
-        elif any(not s[2] for s in hero['spells']):notes.append('◇  Не изучено постоянно')
+        if 'world_spells' not in hero:notes.append(tr('Походные — только применённые в записи.'))
+        if not full:notes.append(tr('Боевые не записаны.'))
+        elif any(not s[2] for s in hero['spells']):notes.append(tr('◇  Не изучено постоянно'))
         self.note.config(text=' '.join(notes))
         def title(k):
             key='neutral_1_magic_change_use_necromancy' if k=='change_use_necromancy' else k
@@ -350,8 +351,8 @@ class SpellBook:
             tree.effects.clear()
             tree.delete(*tree.get_children())
             known=full if i else 'world_spells' in hero
-            self.tabs.tab(i,text=('Походные','Боевые')[i]+(f'  {len(page)}' if known else ''))
-            if not page:tree.insert('','end',text='Нет заклинаний' if known else 'Нет данных в записи')
+            self.tabs.tab(i,text=(tr('Походные'),tr('Боевые'))[i]+(f'  {len(page)}' if known else ''))
+            if not page:tree.insert('','end',text=tr('Нет заклинаний') if known else tr('Нет данных в записи'))
             for k in sorted(page,key=title):
                 item=tree.insert('','end',text='  '+title(k),image=self.icons.get(k,22) or '',values=(page[k],))
                 tree.effects[item]=('spell',k,levels.get(k),title(k))
@@ -420,7 +421,7 @@ class Doll:
         self.army=hero.get('army')
         self.stats=hero.get('stats')
         self.key=(hero.get('skills'),gear,hero.get('preset'))
-        self.title=f"Разбежка · {labels().get(sid,sid)} · День {day} · {datetime.fromtimestamp(stamp):%H:%M:%S}"
+        self.title=f"{tr('Разбежка ·')} {labels().get(sid,sid)} {tr('· День')} {day} · {datetime.fromtimestamp(stamp):%H:%M:%S}"
         self.show(sid,gear,seed,day,stamp,identity,allow_save=not network)
 
     def show(self,sid,gear,seed,day,stamp,identity,allow_save=True):
@@ -429,14 +430,14 @@ class Doll:
                 v is None or (isinstance(v,list) and len(v)==2 and isinstance(v[0],str)
                 and isinstance(v[1],int)) for v in gear)):
             preset=self.key[-1]
-            self.draw(sid,gear,f'Набор {preset+1} из 3 · в записи' if preset in (0,1,2) else 'Экипировка в записи',self.key[-3])
+            self.draw(sid,gear,f'{tr('Набор')} {preset+1} {tr('из 3 · в записи')}' if preset in (0,1,2) else tr('Экипировка в записи'),self.key[-3])
             return
         if not allow_save:
-            self.draw(sid,None,'Экипировка не записана',self.key[-3])
+            self.draw(sid,None,tr('Экипировка не записана'),self.key[-3])
             return
         # Older recordings can lack gear. Don't delay the recorded army/skills
         # while local saves are being scanned.
-        self.draw(sid,None,'Поиск экипировки в сохранениях…',self.key[-3])
+        self.draw(sid,None,tr('Поиск экипировки в сохранениях…'),self.key[-3])
         token=self.generation
         result=queue.SimpleQueue()
         def load():
@@ -448,7 +449,7 @@ class Doll:
                 self.timer=self.parent.after(50,done)
                 return
             self.timer=None
-            items,source,skills=result.get() or (None,'Экипировка не записана',None)
+            items,source,skills=result.get() or (None,tr('Экипировка не записана'),None)
             if self.win:self.win.destroy()
             self.draw(sid,items,source,self.key[-3] if self.key[-3] is not None else skills)
         threading.Thread(target=load,daemon=True).start()
@@ -557,11 +558,11 @@ class Doll:
                 slots.extend([(x-17,y-17,x+19,y+19,data),(8,row-8,259,row+7,data)])
                 shown+=1
             else:text(x,y,'·' if gear else '?','#66829a',13)
-        if not shown:text(132,318,'Нет надетых артефактов' if gear else 'Нет данных для этого момента',DIM)
+        if not shown:text(132,318,tr('Нет надетых артефактов') if gear else tr('Нет данных для этого момента'),DIM)
         c.create_rectangle(264,0,width,height,fill='#142436',outline='#354e64')
         stats=self.stats or {}
-        for i,(key,title) in enumerate((('attack','Атака'),('defence','Защита'),
-                ('power','Сила магии'),('knowledge','Знания'),('morale','Мораль'),('luck','Удача'))):
+        for i,(key,title) in enumerate((('attack',tr('Атака')),('defence',tr('Защита')),
+                ('power',tr('Сила магии')),('knowledge',tr('Знания')),('morale',tr('Мораль')),('luck',tr('Удача')))):
             x=271+131*(i%2)
             y=14+19*(i//2)
             value=stats.get(key)
@@ -572,8 +573,8 @@ class Doll:
         c.create_line(274,65,width-10,65,fill='#416077')
         army_top=height-army_height if rows else 66
         if rows:
-            text(274,80,'Навыки',GOLD,14,'w',True)
-            text(width-10,80,'Выбранные бонусы',TEAL,11,'e')
+            text(274,80,tr('Навыки'),GOLD,14,'w',True)
+            text(width-10,80,tr('Выбранные бонусы'),TEAL,11,'e')
             y=94
             for title,level,bonuses in rows:
                 c.create_line(274,y,width-10,y,fill='#354e64')
@@ -587,12 +588,12 @@ class Doll:
                 y+=24
                 for bonus in bonuses or [None]:
                     text(282,y+8,'◆' if bonus else '·',TEAL if bonus else DIM,10)
-                    text(297,y+8,bonus or 'Бонусы не выбраны',TEAL if bonus else DIM,11,'w',limit=530)
+                    text(297,y+8,bonus or tr('Бонусы не выбраны'),TEAL if bonus else DIM,11,'w',limit=530)
                     y+=16
         c.create_line(274,army_top,width-10,army_top,fill='#354e64')
-        text(274,army_top+14,'Армия',GOLD,14,'w',True)
+        text(274,army_top+14,tr('Армия'),GOLD,14,'w',True)
         if not stacks:
-            text(274,army_top+41,'Нет отрядов' if army=={} else 'Армия не записана',DIM,12,'w')
+            text(274,army_top+41,tr('Нет отрядов') if army=={} else tr('Армия не записана'),DIM,12,'w')
         for i,(unit,quantity) in enumerate(stacks):
             x=271+132*(i%2)
             y=army_top+41+32*(i//2)

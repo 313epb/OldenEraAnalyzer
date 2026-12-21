@@ -1,3 +1,4 @@
+from localization import tr,language_menu,display_title
 from app_paths import DATA, APP
 import game_process
 """Native viewer for local combat recordings. Monitor local manual battles while open."""
@@ -78,7 +79,7 @@ class App:
         self.source_bar=line(side)
         self.source_bar.pack(fill='x',padx=8,pady=(8,0))
         self.sources=[]
-        for i,title in enumerate(('Мои партии','Импортированные')):
+        for i,title in enumerate((tr('Мои партии'),tr('Импортированные'))):
             btn=button(self.source_bar,title,lambda imported=bool(i):self.switch_source(imported))
             btn.config(padx=4,pady=5)
             btn.pack(side='left',expand=True,fill='x',padx=1)
@@ -91,21 +92,22 @@ class App:
         self.sections.pack(fill='both',expand=True)
         scout=line(self.sections,BG)
         w=line(self.sections,BG)
-        self.sections.add(scout,text='   Разбежка   ')
-        self.sections.add(w,text='   Боёвка   ')
+        self.sections.add(scout,text=tr('   Разбежка   '))
+        self.sections.add(w,text=tr('   Боёвка   '))
         self.sections.select(scout)
         self.scouting=Scouting(scout,side)
         self.scouting.on_catalog=self.update_archive
         self.tree=self.scouting.tree
         bar=tk.Menu(self.w)
         games=tk.Menu(bar,tearoff=False)
-        games.add_command(label='Экспорт выбранной партии…',command=self.save_game)
-        games.add_command(label='Импорт партии…',command=self.read_game)
-        bar.add_cascade(label='Партия',menu=games)
-        bar.add_command(label='Папка записей',command=lambda:os.startfile(DATA))
-        bar.add_command(label='Инструкция',command=lambda:subprocess.Popen(['notepad.exe',str(APP/'README.md')]))
+        games.add_command(label=tr('Экспорт выбранной партии…'),command=self.save_game)
+        games.add_command(label=tr('Импорт партии…'),command=self.read_game)
+        bar.add_cascade(label=tr('Партия'),menu=games)
+        bar.add_command(label=tr('Папка записей'),command=lambda:os.startfile(DATA))
+        bar.add_command(label=tr('Инструкция'),command=lambda:subprocess.Popen(['notepad.exe',str(APP/'README.md')]))
         if os.getenv('OE_LAUNCHER') and '--smoke-test' not in sys.argv:
             self.updates=Updates(self,bar)
+        self.language_menu=language_menu(bar,self.w)
         self.w.config(menu=bar)
         self.scouting.remove_button.config(command=self.remove_selected)
         self.scouting.trash_button.config(command=self.trash_menu)
@@ -113,16 +115,16 @@ class App:
         self.sections.bind('<<NotebookTabChanged>>',self.section_changed)
         self.adventure=None
         self.next_scan=0
-        self.scout_button=button(self.scouting.status.master,'Выбрать процесс…',self.capture,BLUE)
+        self.scout_button=button(self.scouting.status.master,tr('Выбрать процесс…'),self.capture,BLUE)
         self.scout_button.pack(side='right',padx=12)
         top=line(w,BG);top.pack(fill='x',padx=18,pady=12)
-        label(top,'◆   БОЁВКА',GOLD,14,True).pack(side='left',padx=(0,22))
-        self.mode=button(top,'По действиям  ▾',self.mode_toggle)
+        label(top,tr('◆   БОЁВКА'),GOLD,14,True).pack(side='left',padx=(0,22))
+        self.mode=button(top,tr('По действиям  ▾'),self.mode_toggle)
         self.mode.pack(side='left')
-        self.record=button(top,'Выбрать процесс…',self.capture,BLUE)
+        self.record=button(top,tr('Выбрать процесс…'),self.capture,BLUE)
         self.record.pack(side='right')
-        button(top,'К последнему бою',self.latest).pack(side='right',padx=8)
-        self.status=label(top,'Архив',DIM)
+        button(top,tr('К последнему бою'),self.latest).pack(side='right',padx=8)
+        self.status=label(top,tr('Архив'),DIM)
         self.status.pack(side='right',padx=8)
         self.battle_body=w=line(w,BG)
         w.pack(fill='both',expand=True)
@@ -131,9 +133,9 @@ class App:
             notice=tk.Label(body,bg=BG,fg=DIM,font=('Segoe UI',13),justify='center')
             self.empty.append(notice)
         bar=line(w);bar.pack(side='bottom',fill='x',padx=14,pady=(8,12))
-        for txt,cmd in [('Начало',lambda:self.go(0)),('◀',lambda:self.go(self.idx-1)),('▶',lambda:self.go(self.idx+1))]:
+        for txt,cmd in [(tr('Начало'),lambda:self.go(0)),('◀',lambda:self.go(self.idx-1)),('▶',lambda:self.go(self.idx+1))]:
             button(bar,txt,cmd).pack(side='left',padx=2,pady=7)
-        self.play=button(bar,'Пуск',self.toggle,GOLD);self.play.pack(side='left',padx=3)
+        self.play=button(bar,tr('Пуск'),self.toggle,GOLD);self.play.pack(side='left',padx=3)
         self.progress=label(bar,'',DIM);self.progress.pack(side='right',padx=12)
         self.scale=ttk.Scale(bar,from_=0,to=1,command=self.scrub)
         self.scale.pack(fill='x',expand=True,side='left',padx=14)
@@ -175,7 +177,7 @@ class App:
         self.tabs=ttk.Notebook(tab_rim,width=393)
         self.tabs.pack(expand=True,fill='both',padx=6,pady=6)
         self.lists=[]
-        for title in ['Атаки','Отряды','Журнал']:
+        for title in [tr('Атаки'),tr('Отряды'),tr('Журнал')]:
             pane=line(self.tabs);self.tabs.add(pane,text='  '+title+'  ')
             scroll=ttk.Scrollbar(pane);scroll.pack(side='right',fill='y')
             box=tk.Listbox(pane,bg=PANEL,fg=INK,selectbackground=EDGE,selectforeground=GOLD,font=('Consolas',10),
@@ -196,7 +198,7 @@ class App:
         self.laws=Laws(header,button)
         from hero_doll import SpellBook,icon_button
         self.battle_book=SpellBook(header,self.scouting.icons)
-        self.book_button=icon_button(button(header,'Книга магии',self.toggle_battle_book),True)
+        self.book_button=icon_button(button(header,tr('Книга магии'),self.toggle_battle_book),True)
         self.book_button.config(state='disabled')
         self.book_button.bind('<Unmap>',lambda e:self.battle_book.hide(),add='+')
         if self.w.winfo_screenwidth()<980:
@@ -255,7 +257,7 @@ class App:
     def open_scout_battle(self,folder):
         if not (folder/'positions.jsonl').is_file():
             self.scan()
-            messagebox.showinfo('Боёвка','Запись боя недоступна. Проверьте корзину боёв.',parent=self.w)
+            messagebox.showinfo(tr('Боёвка'),tr('Запись боя недоступна. Проверьте корзину боёв.'),parent=self.w)
             return
         self.scouting.stop()
         self.selected_node=self.battle_nodes.get(folder)
@@ -327,9 +329,9 @@ class App:
             available=n==self.selection_key[2]
             color=GOLD if selected else BLUE if available else DIM
             portrait=self.scouting.icons.get(hero,38,'portrait',color) if hero else None
-            name=labels().get(fac+'_name',fac) if fac else f'Игрок {side+1}'
-            detail=labels().get(hero) or f'Игрок {side+1}'
-            if not available:detail='Нет записи'
+            name=labels().get(fac+'_name',fac) if fac else f'{tr('Игрок')} {side+1}'
+            detail=labels().get(hero) or f'{tr('Игрок')} {side+1}'
+            if not available:detail=tr('Нет записи')
             btn=self.player_buttons[side]
             btn.master.config(bg=GOLD if selected else EDGE)
             btn.config(image=portrait or self.scouting.emblems.get(fac) or '',compound='left',
@@ -382,7 +384,7 @@ class App:
                 for leaf in self.day_nodes.values():
                     self.tree.set_children(leaf)
             self.tree_view=view
-            self.scouting.archive_heading.config(text='БОИ ЗА ДЕНЬ' if combat else 'ПРОХОЖДЕНИЯ')
+            self.scouting.archive_heading.config(text=tr('БОИ ЗА ДЕНЬ') if combat else tr('ПРОХОЖДЕНИЯ'))
         for i,btn in enumerate(self.sources):
             active=bool(i)==imported
             btn.config(bg=EDGE if active else TILE,fg=GOLD if active else DIM,
@@ -399,9 +401,9 @@ class App:
         self.tree.see(self.selected_node)
 
     def tab_hint(self,event=None):
-        self.hint.config(text=['Оценка обычной атаки. Выберите строку, чтобы увидеть направление. ! — риск потерять весь стек.',
-                              'Выберите отряд для просмотра характеристик. Числа на поле — количество существ.',
-                              'Двойной щелчок — ближайший снимок после события. Один снимок может охватывать несколько действий.'][self.tabs.index('current')])
+        self.hint.config(text=[tr('Оценка обычной атаки. Выберите строку, чтобы увидеть направление. ! — риск потерять весь стек.'),
+                              tr('Выберите отряд для просмотра характеристик. Числа на поле — количество существ.'),
+                              tr('Двойной щелчок — ближайший снимок после события. Один снимок может охватывать несколько действий.')][self.tabs.index('current')])
     def icon(self,key,side):
         size=max(16,min(100,int(side)//2*2))
         cache=(key,size)
@@ -465,7 +467,7 @@ class App:
                 group=scout.groups[game]
                 self.contexts.setdefault(group,key)
                 if key not in self.day_nodes:
-                    self.day_nodes[key]=self.tree.insert(group,'end',text=f"День {day or '—'}  ·  только бои",
+                    self.day_nodes[key]=self.tree.insert(group,'end',text=f"{tr('День')} {day or '—'}  {tr('·  только бои')}",
                                                          open=True,tags=('day',))
                     self.contexts[self.day_nodes[key]]=key
                     self.day_battles[key]=[]
@@ -480,7 +482,7 @@ class App:
             self.tree_view=None
             for key,leaf in self.day_nodes.items():
                 if key[1] and self.day_battles[key]:
-                    self.tree.item(leaf,text=f'День {key[2]}   ·   ⚔ {len(self.day_battles[key])}')
+                    self.tree.item(leaf,text=f'{tr('День')} {key[2]}   ·   ⚔ {len(self.day_battles[key])}')
             self.branches.update(scout.groups)
             self.branches.update(self.day_nodes)
             for branch in closed:
@@ -504,8 +506,8 @@ class App:
                 else:
                     self.selection_key=None
                     self.compare.pack_forget()
-                    self.missing(0,'В архиве нет записей')
-                    self.missing(1,'В архиве нет записей')
+                    self.missing(0,tr('В архиве нет записей'))
+                    self.missing(1,tr('В архиве нет записей'))
             if scout.records and self.selection_key and self.selection_key[1]==scout.path:
                 scout.select_day(keep=True,select=False)
         if self.selection_key:
@@ -529,13 +531,13 @@ class App:
         scout=self.scouting
         if p is None:
             scout.stop()
-            self.missing(0,f"{game[0]}  ·  День {day or '—'}\n\nРазбежка за этот день не записана")
+            self.missing(0,f"{display_title(game[0])}  {tr('·  День')} {day or '—'}\n\n{tr('Разбежка за этот день не записана')}")
         else:
             self.empty[0].place_forget()
             if (scout.path,scout.day)!=(p,day):scout.load(p,day,select=False)
         if not self.day_battles[key]:
             self.stop()
-            self.missing(1,f"{game[0]}  ·  День {day or '—'}\n\nЗа этот день нет записанных боёв")
+            self.missing(1,f"{display_title(game[0])}  {tr('·  День')} {day or '—'}\n\n{tr('За этот день нет записанных боёв')}")
         elif load_battle and self.sections.index('current')==1:
             self.ensure_battle()
 
@@ -584,20 +586,20 @@ class App:
         if not selected:return
         if selected[0] in self.sidebar_map:self.delete_battle()
         elif selected[0] in self.scouting.nodes:self.scouting.delete()
-        else:messagebox.showinfo('Архив','Выберите конкретный бой для удаления.',parent=self.w)
+        else:messagebox.showinfo(tr('Архив'),tr('Выберите конкретный бой для удаления.'),parent=self.w)
 
     def delete_battle(self,event=None):
         selected=self.tree.selection()
         d=self.sidebar_map.get(selected[0]) if selected else None
         if not d:
-            self.status.config(text='Выберите бой в списке');return
+            self.status.config(text=tr('Выберите бой в списке'));return
         def recording():
             return self.proc is not None and (d==self.watching or
                 (self.process_key and metadata(d).get('key')==self.process_key))
         if recording():
-            self.status.config(text='Этот бой ещё записывается');return
+            self.status.config(text=tr('Этот бой ещё записывается'));return
         title=self.tree.item(selected[0],'text')
-        if not messagebox.askyesno('Удалить бой?',f"{metadata(d)['title']} · День {metadata(d)['day']} · {title}\n{d.name}\n\nПереместить бой в корзину Logger? Его можно восстановить.",parent=self.w,default='no'):return
+        if not messagebox.askyesno(tr('Удалить бой?'),f"{display_title(metadata(d)['title'])} {tr('· День')} {metadata(d)['day']} · {title}\n{d.name}\n\n{tr('Переместить бой в корзину Logger? Его можно восстановить.')}",parent=self.w,default='no'):return
         if recording() or d not in self.dirs:return
         index=self.dirs.index(d)
         if not self.move_battle(d,d.parent/'Trash'):return
@@ -616,30 +618,30 @@ class App:
             self.laws.update(None)
             self.battle_book.hide()
             self.book_button.config(state='disabled')
-            self.title.config(text='Нет записанных боёв')
+            self.title.config(text=tr('Нет записанных боёв'))
             if self.ai_window:self.ai_window.win.destroy();self.ai_window=None
-        self.status.config(text='Бой перемещён в корзину')
+        self.status.config(text=tr('Бой перемещён в корзину'))
 
     def move_battle(self,d,dest):
         try:
             dest.mkdir(exist_ok=True)
             if not d.name.startswith('Direct-') or d.is_symlink() or d.resolve().parent!=d.parent.resolve() or not any({d.parent.resolve(),dest.resolve()}=={root.resolve(),root.resolve()/'Trash'} for root in (ROOT,IMPORTED_BATTLES)):
-                raise OSError('Недопустимый путь записи')
-            if (dest/d.name).exists():raise FileExistsError('Запись с таким именем уже существует')
+                raise OSError(tr('Недопустимый путь записи'))
+            if (dest/d.name).exists():raise FileExistsError(tr('Запись с таким именем уже существует'))
             d.rename(dest/d.name)
             return True
         except OSError as err:
-            messagebox.showerror('Не удалось переместить бой',str(err),parent=self.w)
+            messagebox.showerror(tr('Не удалось переместить бой'),str(err),parent=self.w)
             return False
 
     def save_game(self):
         node=next(iter(self.tree.selection()),None)
         key=self.contexts.get(node)
         if not key:
-            messagebox.showinfo('Экспорт','Выберите партию, день или бой в дереве.',parent=self.w)
+            messagebox.showinfo(tr('Экспорт'),tr('Выберите партию, день или бой в дереве.'),parent=self.w)
             return
         game=key[0]
-        path=filedialog.asksaveasfilename(parent=self.w,title=f'Экспорт · {game[0]} · {game[1]}',
+        path=filedialog.asksaveasfilename(parent=self.w,title=f'{tr('Экспорт ·')} {display_title(game[0])} · {game[1]}',
             initialfile=f'OldenEra-{game[1]}.zip',defaultextension='.zip',filetypes=[('ZIP','*.zip')])
         if not path:return
         try:
@@ -647,12 +649,12 @@ class App:
             library=self.scouting.imports if imported else self.scouting.library
             export_game(path,game[:2],library,{d:v for d,v in self.battle_rows.items() if (d.parent==IMPORTED_BATTLES)==imported})
         except Exception as err:
-            messagebox.showerror('Ошибка экспорта',str(err),parent=self.w)
+            messagebox.showerror(tr('Ошибка экспорта'),str(err),parent=self.w)
             return
-        messagebox.showinfo('Партия экспортирована',path,parent=self.w)
+        messagebox.showinfo(tr('Партия экспортирована'),path,parent=self.w)
 
     def read_game(self):
-        path=filedialog.askopenfilename(parent=self.w,title='Импорт партии',filetypes=[('ZIP','*.zip')])
+        path=filedialog.askopenfilename(parent=self.w,title=tr('Импорт партии'),filetypes=[('ZIP','*.zip')])
         if not path:return
         try:
             game,count=import_game(path,self.scouting.imports.root,IMPORTED_BATTLES)
@@ -666,10 +668,10 @@ class App:
                 self.tree.item(node,open=True)
                 self.tree.see(self.selected_node)
         except Exception as err:
-            messagebox.showerror('Ошибка импорта',str(err),parent=self.w)
+            messagebox.showerror(tr('Ошибка импорта'),str(err),parent=self.w)
             return
-        result=f'Добавлено файлов: {count}' if count else 'Все записи уже есть в архиве.'
-        messagebox.showinfo('Импорт партии',f'{game[0]} · {game[1]}\n{result}',parent=self.w)
+        result=f'{tr('Добавлено файлов:')} {count}' if count else tr('Все записи уже есть в архиве.')
+        messagebox.showinfo(tr('Импорт партии'),f'{display_title(game[0])} · {game[1]}\n{result}',parent=self.w)
 
     def trash_menu(self):
         if hasattr(self,'trash_popup'):self.trash_popup.destroy()
@@ -681,28 +683,28 @@ class App:
             library.restore(index)
             self.scouting.refresh()
         if library.trash:
-            menu.add_command(label='Восстановить разбежку',state='disabled')
+            menu.add_command(label=tr('Восстановить разбежку'),state='disabled')
             for i,item in reversed(list(enumerate(library.trash))):
                 menu.add_command(label=item['title'],command=lambda i=i:restore_attempt(i))
             menu.add_separator()
-        menu.add_command(label='Восстановить бой',state='disabled')
+        menu.add_command(label=tr('Восстановить бой'),state='disabled')
         for d in sorted((root/'Trash').glob('Direct-*'),reverse=True):
             if not d.is_dir():continue
             meta=metadata(d)
             stamp=d.name
-            title=f"{stamp[13:15]}.{stamp[11:13]}  {stamp[16:18]}:{stamp[18:20]}:{stamp[20:22]}   {meta['title']} · День {meta['day']}"
+            title=f"{stamp[13:15]}.{stamp[11:13]}  {stamp[16:18]}:{stamp[18:20]}:{stamp[20:22]}   {display_title(meta['title'])} {tr('· День')} {meta['day']}"
             menu.add_command(label=title,command=lambda path=d:self.restore_battle(path))
-        if menu.index('end')==0:menu.add_command(label='Корзина пуста',state='disabled')
+        if menu.index('end')==0:menu.add_command(label=tr('Корзина пуста'),state='disabled')
         menu.tk_popup(*self.w.winfo_pointerxy())
 
     def restore_battle(self,d):
         if self.move_battle(d,d.parent.parent):
             self.scan();self.open_scout_battle(ROOT/d.name)
-            self.status.config(text='Бой восстановлен')
+            self.status.config(text=tr('Бой восстановлен'))
 
     def mode_toggle(self):
         self.raw=not self.raw
-        self.mode.config(text='По кадрам  ▾' if self.raw else 'По действиям  ▾')
+        self.mode.config(text=tr('По кадрам  ▾') if self.raw else tr('По действиям  ▾'))
         if self.r and not self.empty[1].winfo_manager():
             n=self.f['after_event']
             self.load(self.r.folder)
@@ -721,13 +723,13 @@ class App:
             if cached and cached[0]==key:
                 rows[d]=cached
                 continue
-            title='Запись…'
+            title=tr('Запись…')
             try:
                 with positions.open(encoding='utf8') as fp:
                     from scout_journal import unpack_payload
                     f=unpack_payload(json.loads(fp.readline()))
                 hero=(f.get('heroes') or [None])[0]
-                title=labels().get(hero['hero'],hero['hero']) if hero else 'Бой'
+                title=labels().get(hero['hero'],hero['hero']) if hero else tr('Бой')
             except (OSError,ValueError):pass
             rows[d]=(key,metadata(d),title)
         if getattr(self,'dirs',None)==list(rows) and rows==self.battle_rows:
@@ -740,7 +742,7 @@ class App:
     def load(self,d,initial=False,live=False):
         r=Replay(d)
         if not r.frames:
-            self.status.config(text='Ещё нет снимков');return
+            self.status.config(text=tr('Ещё нет снимков'));return
         if not self.raw and r.log:r=Actions(r)
         self.r=r;self.follow=live;self.stop()
         node=self.battle_nodes.get(d)
@@ -756,7 +758,7 @@ class App:
         for n,text in enumerate(r.log,1):
             for j,part in enumerate(textwrap.wrap(text[13:].strip(),40)):
                 self.log.insert('end',(f'{n:3} ' if not j else '    ')+part)
-                self.log.itemconfig('end',fg=BLUE if 'Игрок' in text else RED)
+                self.log.itemconfig('end',fg=BLUE if ('Игрок' in text or 'Player:' in text) else RED)
                 self.logmap.append(n)
         self.idx=len(r.frames)-1 if live else r.at_event(22) if initial and d.name==URGO else 0
         if initial and d.name==URGO and self.raw:
@@ -764,12 +766,12 @@ class App:
         self.show()
     def stop(self):
         if self.timer:self.w.after_cancel(self.timer);self.timer=None
-        self.playing=False;self.play.config(text='Пуск')
+        self.playing=False;self.play.config(text=tr('Пуск'))
     def toggle(self):
         if not self.r:return
         if self.playing:self.stop();return
         if self.idx==len(self.r.frames)-1:self.idx=-1
-        self.follow=False;self.playing=True;self.play.config(text='Пауза');self.advance()
+        self.follow=False;self.playing=True;self.play.config(text=tr('Пауза'));self.advance()
     def advance(self):
         if not self.playing:return
         if self.idx>=len(self.r.frames)-1:self.stop();return
@@ -784,7 +786,7 @@ class App:
         if not self.logmap:return
         n=self.logmap[self.log.nearest(e.y)]
         self.go(self.r.at_event(n))
-        if self.f['after_event']<n:self.event.config(text='Для события нет снимка поля. Показан последний доступный.')
+        if self.f['after_event']<n:self.event.config(text=tr('Для события нет снимка поля. Показан последний доступный.'))
     def battle_book_data(self):
         if not self.r or not getattr(self,'f',None):return
         h=(self.f.get('heroes') or [None])[0]
@@ -852,20 +854,20 @@ class App:
         self.scale.set(self.idx)
         action=r.steps[self.idx] if isinstance(r,Actions) else None
         n=action['end'] if action else f['after_event']
-        unit='Шаг' if action else 'Кадр'
-        self.progress.config(text=f"{unit} {self.idx+1} / {len(r.frames)}   ·   Событие {n} / {len(r.log)}")
+        unit=tr('Шаг') if action else tr('Кадр')
+        self.progress.config(text=f"{unit} {self.idx+1} / {len(r.frames)}   {tr('·   Событие')} {n} / {len(r.log)}")
         hero=(f.get('heroes') or [None])[0]
         extra=''
         if hero:
             energy=hero.get('energy') or next((v['energy'] for v in reversed(r.energy) if v['time']<=f['time']),None)
             mana=hero.get('mana',hero.get('mana_candidates',['?'])[0])
-            extra=f"   ·   Ур. {hero['level']}    Мана {mana}/{hero['max_mana']}"
-            if energy and not f.get('reconstructed'):extra+=f"    Энергия {energy['value']}/{energy['cap']}"
+            extra=f"   {tr('·   Ур.')} {hero['level']}    {tr('Мана')} {mana}/{hero['max_mana']}"
+            if energy and not f.get('reconstructed'):extra+=f"    {tr('Энергия')} {energy['value']}/{energy['cap']}"
         icon=self.scouting.icons.get(hero['hero'],38,'portrait',GOLD) if hero else None
-        if hero and hero.get('preset') in (0,1,2):extra+=f"    Набор {hero['preset']+1}"
+        if hero and hero.get('preset') in (0,1,2):extra+=f"    {tr('Набор')} {hero['preset']+1}"
         self.title.config(image=icon or '',compound='left',text=('  ' if icon else '')+r.title()+extra,wraplength=max(140,self.board.winfo_width()-160))
         stamp=r.log[action['start']-1][2:10] if action and action['start'] else f['time'][11:19]
-        if f.get('reconstructed') and not n:stamp='До первого действия'
+        if f.get('reconstructed') and not n:stamp=tr('До первого действия')
         self.sub.config(text=f"{stamp}   •   {r.note}",wraplength=max(420,self.board.winfo_width()-35))
         self.draw_queue()
         if self.ai_window and self.ai_window.win.winfo_exists():
@@ -878,10 +880,10 @@ class App:
                     widget.config(image=image)
                     widget.pack(side='left',padx=4)
             who=action['actor']
-            if action['kind'] in ('wait','skip') and ',' in who:who='Отрядов: '+str(who.count(',')+1)
+            if action['kind'] in ('wait','skip') and ',' in who:who=tr('Отрядов: ')+str(who.count(',')+1)
             text='  •  '.join(x for x in (who,action['title']) if x)
             if action['summary']:text+='\n'+action['summary']
-        else:text=r.log[n-1] if 0<n<=len(r.log) else 'Начало записи'
+        else:text=r.log[n-1] if 0<n<=len(r.log) else tr('Начало записи')
         self.event.config(text=text,wraplength=max(320,self.board.winfo_width()-146))
         self.log.selection_clear(0,'end')
         if n in self.logmap:
@@ -897,14 +899,14 @@ class App:
             self.tabs.select(1)
         self.choices=f.get('predictions',[])
         self.actions.delete(0,'end')
-        self.actions.insert('end',' Цель   Откуда   Урон    Убито  Свои потери')
+        self.actions.insert('end',tr(' Цель   Откуда   Урон    Убито  Свои потери'))
         self.actions.itemconfig(0,fg=GOLD)
         for c in self.choices:
             x,y=c['from_cell'];loss=span(c.get('losses',[0,0]))
             dmg=span(c['damage'])+('+' if c.get('follow_up',[0,0])[1] else '')
             self.actions.insert('end',f" #{c['target']:<4} {x:2},{y:<2}  {dmg:<8} {span(c.get('total_kills',c['kills'])):<6} {loss}"+(' !' if c.get('wipe_possible') else ''))
             if c.get('wipe_possible'):self.actions.itemconfig('end',fg=RED)
-        if not self.choices:self.actions.insert('end',' Нет расчётных целей' if f.get('options') else ' Нет данных для расчёта')
+        if not self.choices:self.actions.insert('end',tr(' Нет расчётных целей') if f.get('options') else tr(' Нет данных для расчёта'))
         self.describe();self.draw()
         if self.choices and self.tabs.index('current')==0 and self.raw:
             self.actions.selection_set(1)
@@ -913,28 +915,28 @@ class App:
     def describe(self):
         u=self.units.get(self.pick)
         if not u:
-            self.detail.config(text='Выберите отряд на поле',fg=GOLD)
-            self.stats.config(text='Бирюзовые — свои, коралловые — противник.\nЗолотой контур — активный отряд.\nПодсвеченные клетки — оценка движения.')
+            self.detail.config(text=tr('Выберите отряд на поле'),fg=GOLD)
+            self.stats.config(text=tr('Бирюзовые — свои, коралловые — противник.\nЗолотой контур — активный отряд.\nПодсвеченные клетки — оценка движения.'))
             return
         self.detail.config(text=f"#{self.pick}   {name(u)}  × {number(u) if number(u)!=None else '?'}",fg=self.color(u))
         s=u.get('stats',{})
-        text=f"Клетка {tuple(u['cell']) if u['cell'] else '—'}   •   HP верхнего {u.get('top_hp','?')}/{s.get('hp','?')}"
+        text=f"{tr('Клетка')} {tuple(u['cell']) if u['cell'] else '—'}   {tr('•   HP верхнего')} {u.get('top_hp','?')}/{s.get('hp','?')}"
         if s:
-            text+=f"\nАтака {s['attack']}    Защита {s['defence']}    Урон {s['damage_min']}–{s['damage_max']}\nСкорость {s['speed']}    Инициатива {s['initiative']}    Удача {s['luck']}"
-        if u.get('shackled'):text+='   •   Оковы'
+            text+=f"\n{tr('Атака')} {s['attack']}    {tr('Защита')} {s['defence']}    {tr('Урон')} {s['damage_min']}–{s['damage_max']}\n{tr('Скорость')} {s['speed']}    {tr('Инициатива')} {s['initiative']}    {tr('Удача')} {s['luck']}"
+        if u.get('shackled'):text+=tr('   •   Оковы')
         self.stats.config(text=text)
     def choose_action(self,e=None):
         sel=self.actions.curselection()
         if not sel or not 1<=sel[0]<=len(self.choices):return
         c=self.highlight=self.choices[sel[0]-1]
         self.pick=self.f.get('active');self.describe()
-        txt='Выстрел' if c['mode']=='shoot' else 'Ближний бой'
+        txt=tr('Выстрел') if c['mode']=='shoot' else tr('Ближний бой')
         txt+=f" → {name(self.units[c['target']])}"
-        txt+='   •   Урон '+span(c['damage'])
-        if c.get('lucky_damage'):txt+='   •   Удача '+span(c['lucky_damage'])
-        txt+='\nОтветный урон '+span(c.get('retaliation',[0,0]))
-        if c.get('follow_up',[0,0])[1]:txt+='   •   Второй удар '+span(c['follow_up'])
-        if c.get('wipe_possible'):txt+='\nЕсть риск потерять весь атакующий отряд'
+        txt+=tr('   •   Урон ')+span(c['damage'])
+        if c.get('lucky_damage'):txt+=tr('   •   Удача ')+span(c['lucky_damage'])
+        txt+=tr('\nОтветный урон ')+span(c.get('retaliation',[0,0]))
+        if c.get('follow_up',[0,0])[1]:txt+=tr('   •   Второй удар ')+span(c['follow_up'])
+        if c.get('wipe_possible'):txt+=tr('\nЕсть риск потерять весь атакующий отряд')
         self.hint.config(text=txt);self.draw()
     def choose_unit(self,e=None):
         sel=self.roster.curselection()
@@ -997,11 +999,11 @@ class App:
                 if cell in self.tiles:
                     b.itemconfigure(self.tiles[cell],fill='#214652' if cell in reach else '#192a3a')
         self.reach=reach
-        spells={'magic_space_trap_jaws':('space_5_magic_trap_jaws','Сферы','#503879'),
-                'magic_space_trap_snare':('space_15_magic_trap_snare','Силки','#214974'),
-                'magic_primal_wall_of_flame':('primal_7_magic_wall_of_flame','Огонь','#8a3622'),
-                'crystal_crown':('primal_5_magic_crystal_crown','Кристалл','#206175'),
-                'cave_in_obstacle':('primal_8_magic_cave_in','Завал','#604432')}
+        spells={'magic_space_trap_jaws':('space_5_magic_trap_jaws',tr('Сферы'),'#503879'),
+                'magic_space_trap_snare':('space_15_magic_trap_snare',tr('Силки'),'#214974'),
+                'magic_primal_wall_of_flame':('primal_7_magic_wall_of_flame',tr('Огонь'),'#8a3622'),
+                'crystal_crown':('primal_5_magic_crystal_crown',tr('Кристалл'),'#206175'),
+                'cave_in_obstacle':('primal_8_magic_cave_in',tr('Завал'),'#604432')}
         for obj in f.get('objects',()):
             spec=next((v for k,v in spells.items() if obj['sid'].startswith(k)),None)
             if not spec:continue
@@ -1020,7 +1022,7 @@ class App:
                 cx,cy=x+R*dx,y+R*dy
                 b.create_oval(cx-R*.21,cy-R*.32,cx+R*.21,cy+R*.32,fill='#c45938',outline='#ffcf73',tags='swarm')
                 b.create_oval(cx-R*.09,cy-R*.2,cx+R*.03,cy+R*.03,fill='#ffe7a0',outline='')
-            b.create_text(x,y+R*.49,text='Кладка',fill=GOLD,font=('Segoe UI',max(6,int(R*.25)),'bold'))
+            b.create_text(x,y+R*.49,text=tr('Кладка'),fill=GOLD,font=('Segoe UI',max(6,int(R*.25)),'bold'))
         if isinstance(self.r,Actions) and self.idx and not self.highlight:
             old={u['uid']:u for u in self.r.frames[self.idx-1]['units']}
             for u in f['units']:
@@ -1070,11 +1072,11 @@ class App:
                     delta=number(u)-number(before)
                     b.create_text(x+R*.53,y-R*.56,text=f'{delta:+}',fill=GOLD,font=('Segoe UI',max(8,int(R*.31)),'bold'))
             b.create_text(x-R*.62,y-R*.4,text=str(uid),fill=c,font=('Segoe UI',max(7,int(R*.23)),'bold'))
-        for i,(text,color) in enumerate([('● Свои',BLUE),('● Враги',RED),('◇ Ход',GOLD),('▣ Доступно','#7ebccb'),('◆ Преграда',DIM)]):
+        for i,(text,color) in enumerate([(tr('● Свои'),BLUE),(tr('● Враги'),RED),(tr('◇ Ход'),GOLD),(tr('▣ Доступно'),'#7ebccb'),(tr('◆ Преграда'),DIM)]):
             b.create_text((i+.5)*width/5,height-11,text=text,fill=color,font=('Segoe UI',9))
     def open_ai(self):
         if not self.day_battles.get(self.selection_key):
-            messagebox.showinfo('Разбор целей ИИ','За выбранный день нет записанных боёв.',parent=self.w)
+            messagebox.showinfo(tr('Разбор целей ИИ'),tr('За выбранный день нет записанных боёв.'),parent=self.w)
             return
         self.ensure_battle()
         if not self.r:return
@@ -1121,18 +1123,18 @@ class App:
             u=self.units[uid]
             tag='q'+str(uid)
             color=self.color(u)
-            waiting=title=='Ждут'
+            waiting=title==tr('Ждут')
             if title!=previous:
                 if previous:
                     x+=10
                     q.create_line(x-7,18,x-7,63,fill=EDGE)
                 previous=title
-                q.create_text(x,7,anchor='w',text=title,fill=GOLD if title!='Далее' else DIM,font=('Segoe UI',8,'bold'))
-            side='Свои' if u['side']==0 else 'Противник'
+                q.create_text(x,7,anchor='w',text=title,fill=GOLD if title!=tr('Далее') else DIM,font=('Segoe UI',8,'bold'))
+            side=tr('Свои') if u['side']==0 else tr('Противник')
             initiative=(u.get('stats') or {}).get('initiative','—')
             amount=number(u)
             count='?' if amount is None else str(amount)
-            self.queue_units[tag]=(uid,f'{index+1}. {name(u)} × {count}   ·   {side}   ·   Инициатива {initiative}   ·   {title}')
+            self.queue_units[tag]=(uid,f'{index+1}. {name(u)} × {count}   ·   {side}   {tr('·   Инициатива')} {initiative}   ·   {title}')
             cx=x+size/2
             y=17 if uid==active else 20
             bottom=y+size
@@ -1150,9 +1152,9 @@ class App:
             x+=step
         q.configure(scrollregion=(0,0,max(width,x),86))
         q.xview_moveto(0)
-        self.queue_hint='Инициатива сверху  ·  Численность снизу'
-        if x>width:self.queue_hint+='  ·  Прокрутка колесом'
-        if not entries:self.queue_hint='Очередь не записана'
+        self.queue_hint=tr('Инициатива сверху  ·  Численность снизу')
+        if x>width:self.queue_hint+=tr('  ·  Прокрутка колесом')
+        if not entries:self.queue_hint=tr('Очередь не записана')
         q.create_text(6,76,anchor='w',fill=DIM,text=self.queue_hint,font=('Segoe UI',9),tags='hint')
 
     def latest(self):
@@ -1167,15 +1169,15 @@ class App:
             self.shutdown_capture()
             self.follow=False
             self.monitor=Monitor()
-            self.status.config(text='Запись выключена')
+            self.status.config(text=tr('Запись выключена'))
             for button_ in (self.record,self.scout_button):
-                button_.config(text='Выбрать процесс…')
+                button_.config(text=tr('Выбрать процесс…'))
             return
         dialog=tk.Toplevel(self.w)
-        dialog.title('Выбор процесса Olden Era')
+        dialog.title(tr('Выбор процесса Olden Era'))
         dialog.transient(self.w)
         dialog.configure(bg=BG)
-        label(dialog,'Выберите игру. В сети записываются свои герои и бои.',INK).pack(padx=18,pady=12)
+        label(dialog,tr('Выберите игру. В сети записываются свои герои и бои.'),INK).pack(padx=18,pady=12)
         from hero_doll import framed
         rim=framed(dialog,BG)
         rim.pack(fill='x',padx=10)
@@ -1185,11 +1187,11 @@ class App:
             try:
                 game_process.verify(identity)
             except (OSError,ValueError) as err:
-                messagebox.showerror('Запись недоступна',str(err),parent=dialog)
+                messagebox.showerror(tr('Запись недоступна'),str(err),parent=dialog)
                 return
             lease=game_process.claim_recorder(identity[0],'controller')
             if lease is None:
-                messagebox.showwarning('Запись уже идёт','Эту игру уже записывает другое окно Logger.',parent=dialog)
+                messagebox.showwarning(tr('Запись уже идёт'),tr('Эту игру уже записывает другое окно Logger.'),parent=dialog)
                 return
             self.recorder_lease=lease
             dialog.destroy()
@@ -1200,23 +1202,23 @@ class App:
             self.auto=True
             self.retry=self.next_scan=0
             for btn in (self.record,self.scout_button):
-                btn.config(text=f'Стоп · PID {identity[0]}')
-            self.status.config(text='Ожидаю партию')
+                btn.config(text=f'{tr('Стоп · PID')} {identity[0]}')
+            self.status.config(text=tr('Ожидаю партию'))
             self.poll()
         def refresh():
             for child in body.winfo_children():child.destroy()
             try:
                 ids=game_process.game_ids()
-                if not ids:label(body,'Запустите HeroesOldenEra.exe и нажмите «Обновить».',GOLD).pack()
+                if not ids:label(body,tr('Запустите HeroesOldenEra.exe и нажмите «Обновить».'),GOLD).pack()
                 if len(ids)>1:
-                    label(body,'Общий журнал. Оставьте открытой одну копию игры.',GOLD).pack()
+                    label(body,tr('Общий журнал. Оставьте открытой одну копию игры.'),GOLD).pack()
                     return
                 for pid in ids:
                     identity=game_process.inspect_game(pid)
                     button(body,f'HeroesOldenEra.exe  ·  PID {pid}',lambda i=identity:choose(i),BLUE).pack(fill='x')
                     label(body,identity[2],DIM,wraplength=550).pack()
             except (OSError,ValueError) as err:label(body,str(err),RED).pack()
-        button(dialog,'Обновить',refresh).pack(pady=12)
+        button(dialog,tr('Обновить'),refresh).pack(pady=12)
         refresh()
         dialog.grab_set()
     def capture_environment(self):
@@ -1269,7 +1271,7 @@ class App:
         self.stamp=None
         self.follow=True
         self.stop()
-        self.status.config(text='Подключение к бою…')
+        self.status.config(text=tr('Подключение к бою…'))
         env=dict(self.capture_environment(),OE_CAPTURE_KEY=info['key'],PYTHONIOENCODING='utf8')
         self.proc=self.launch_capture([sys.executable,'-u',str(APP/'direct.py')],cwd=APP,env=env,
                stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
@@ -1297,16 +1299,16 @@ class App:
         if self.adventure and self.adventure.poll() is not None:
             if self.adventure.returncode==26:
                 self.shutdown_capture()
-                text='Запись остановлена · не удалось подтвердить продолжение журнала'
+                text=tr('Запись остановлена · не удалось подтвердить продолжение журнала')
                 self.status.config(text=text)
                 self.scouting.status.config(text=text)
-                for btn in (self.record,self.scout_button):btn.config(text='Выбрать процесс…')
+                for btn in (self.record,self.scout_button):btn.config(text=tr('Выбрать процесс…'))
                 return
             if self.adventure.returncode==25:
                 self.shutdown_capture()
-                self.status.config(text='Эту игру уже записывает другой процесс')
-                self.scouting.status.config(text='Запись открыта в другом окне')
-                for btn in (self.record,self.scout_button):btn.config(text='Выбрать процесс…')
+                self.status.config(text=tr('Эту игру уже записывает другой процесс'))
+                self.scouting.status.config(text=tr('Запись открыта в другом окне'))
+                for btn in (self.record,self.scout_button):btn.config(text=tr('Выбрать процесс…'))
                 return
             if self.adventure.returncode==BLOCKED:self.blocked_generation=generation
             if session and session.network and self.adventure.returncode not in (0,BLOCKED):
@@ -1317,7 +1319,7 @@ class App:
             self.blocked_generation=generation
             self.halt()
         if generation and generation==getattr(self,'blocked_generation',None):
-            text='Запись заблокирована · читы, конец игры или режим не подтверждён'
+            text=tr('Запись заблокирована · читы, конец игры или режим не подтверждён')
             self.status.config(text=text)
             self.scouting.status.config(text=text)
             self.scouting.active_path=None
@@ -1348,22 +1350,22 @@ class App:
         self.net_stamp=net_stamp
         previous=self.scouting.active_path
         self.scouting.active_path=None
-        text='Ожидаю партию' if self.auto else 'Запись выключена'
+        text=tr('Ожидаю партию') if self.auto else tr('Запись выключена')
         if self.auto and session and session.network:
-            side=f'Моя сторона {session.side+1}' if session.side is not None else 'Своя сторона не определена'
-            day=f' · День {session.day}' if session.day else ''
-            state='Подключение' if session.can_record() else 'Запись отключена'
+            side=f'{tr('Моя сторона')} {session.side+1}' if session.side is not None else tr('Своя сторона не определена')
+            day=f' {tr('· День')} {session.day}' if session.day else ''
+            state=tr('Подключение') if session.can_record() else tr('Запись отключена')
             if net_path:
                 self.scouting.active_path=net_path
-                state=f'Только точки: {session.written}'
+                state=f'{tr('Только точки:')} {session.written}'
                 if previous!=net_path and self.scouting.overview and net_path in self.scouting.library.index:
                     info=self.scouting.library.index[net_path]
                     key=info['game'],net_path,max(info['days'])
                     if key in self.day_nodes:self.select_context(key)
-            elif self.points_only and session.can_log_points() and not session.points:state='Жду своих взаимодействий'
-            text=f'Сеть · {side}{day} · {state}'
+            elif self.points_only and session.can_log_points() and not session.points:state=tr('Жду своих взаимодействий')
+            text=f'{tr('Сеть ·')} {side}{day} · {state}'
             self.status.config(text=text)
-        if self.auto and session and session.loading:text='Загрузка карты · запись на паузе'
+        if self.auto and session and session.loading:text=tr('Загрузка карты · запись на паузе')
         if self.adventure:
             paths=self.scouting.paths
             active_path=None
@@ -1377,13 +1379,13 @@ class App:
             elif paths and paths[0].stat().st_mtime>=self.scan_time:
                 active_path=paths[0]
             if active_path and active_path in self.scouting.library.index:
-                text='● Запись' if not session.network else f'● Сеть · Сторона {session.side+1} · День {session.day}'
+                text=tr('● Запись') if not session.network else f'{tr('● Сеть · Сторона')} {session.side+1} {tr('· День')} {session.day}'
                 self.scouting.active_path=active_path
                 if previous!=active_path and self.sections.index('current')==0 and self.scouting.overview and not (self.selection_key and len(self.selection_key[0])>2):
                     info=self.scouting.library.index[active_path]
                     key=info['game'],active_path,max(info['days'])
                     if key in self.day_nodes:self.select_context(key)
-            else:text='Подключаюсь к игре…'
+            else:text=tr('Подключаюсь к игре…')
         if session and session.network and self.adventure and not self.proc:self.status.config(text=text)
         self.scouting.status.config(text=text)
 
@@ -1394,7 +1396,7 @@ class App:
                 try:game_process.verify(self.target)
                 except (OSError,ValueError):
                     self.capture()
-                    self.status.config(text='Запись остановлена · выберите процесс заново')
+                    self.status.config(text=tr('Запись остановлена · выберите процесс заново'))
             active=self.monitor.read() if self.auto else None
             session=self.monitor.session
             if self.auto and session and session.can_prepare_local():
@@ -1402,14 +1404,14 @@ class App:
                 self.adventure_tick()
                 self.scouting.active_path=None
                 for status in (self.status,self.scouting.status):
-                    status.config(text='Загрузка · подготовка записи')
+                    status.config(text=tr('Загрузка · подготовка записи'))
                 return
             if self.auto and (not session or not session.can_record()):
                 self.stop_adventure()
                 self.halt()
                 active=None
                 if session and session.loading:
-                    text='Загрузка карты · запись на паузе'
+                    text=tr('Загрузка карты · запись на паузе')
                     self.status.config(text=text)
                     self.scouting.status.config(text=text)
                     self.scouting.active_path=None
@@ -1421,17 +1423,17 @@ class App:
                 if self.watching:
                     if (self.watching/'positions.jsonl').exists():
                         if self.watching not in self.dirs:self.scan()
-                        self.status.config(text='Идёт запись')
-                    else:self.status.config(text='Жду первого действия')
+                        self.status.config(text=tr('Идёт запись'))
+                    else:self.status.config(text=tr('Жду первого действия'))
                 if self.proc.poll() is not None:
                     failed=self.proc.returncode or not self.watching or not (self.watching/'positions.jsonl').exists()
                     if self.proc.returncode:(ROOT/'capture_error.txt').write_bytes(self.proc.stderr.read())
                     if failed:
                         self.retry=time.monotonic()+5
-                        self.status.config(text='Нет данных • повтор через 5 с' if active else 'Бой без снимков')
+                        self.status.config(text=tr('Нет данных • повтор через 5 с') if active else tr('Бой без снимков'))
                     else:
                         self.done.add(self.process_key)
-                        self.status.config(text='Сохранено • жду боя')
+                        self.status.config(text=tr('Сохранено • жду боя'))
                     self.halt()
             if session and (session.file,session.generation)==getattr(self,'blocked_generation',None):return
             if self.auto and active and not self.proc and active['key'] not in self.done and time.monotonic()>=self.retry:
@@ -1444,7 +1446,7 @@ class App:
                         self.load(d,live=True)
                         self.stamp=stamp
         except (OSError,ValueError) as err:
-            self.status.config(text='Проверяю журнал…')
+            self.status.config(text=tr('Проверяю журнал…'))
             (ROOT/'viewer_error.txt').write_text(str(err),encoding='utf8')
         finally:self.schedule()
     def close(self):
@@ -1484,10 +1486,10 @@ if __name__=='__main__':
         import game_assets
     except FileNotFoundError:
         root.withdraw()
-        folder=filedialog.askdirectory(title='Укажите папку с HeroesOldenEra.exe',parent=root)
+        folder=filedialog.askdirectory(title='Укажите папку игры / Select the folder containing HeroesOldenEra.exe',parent=root)
         if not folder:sys.exit(0)
         if not (Path(folder)/game_process.CORE).is_file():
-            messagebox.showerror('Olden Era','Не найден Core.zip. Запустите игру и откройте Logger заново.')
+            messagebox.showerror('Olden Era',tr('Не найден Core.zip. Запустите игру и откройте Logger заново.'))
             sys.exit(0)
         (DATA/'game-folder.txt').write_text(folder,encoding='utf8')
         root.deiconify()

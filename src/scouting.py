@@ -1,3 +1,4 @@
+from localization import tr,display_title
 from app_paths import DATA, APP
 """View recorded local adventure samples, with per-hero turn summaries."""
 import json, tkinter as tk
@@ -10,8 +11,8 @@ from artifact_effects import artifact_effect
 from scout_journal import decode,apply_guards,unpack_payload
 
 ROOT=DATA/'outputs'/'scouting'
-RES=dict(gold='Золото',wood='Дерево',ore='Руда',mercury='Ртуть',
-         crystals='Кристаллы',gemstones='Самоцветы',dust='Пыль')
+RES=dict(gold=tr('Золото'),wood=tr('Дерево'),ore=tr('Руда'),mercury=tr('Ртуть'),
+         crystals=tr('Кристаллы'),gemstones=tr('Самоцветы'),dust=tr('Пыль'))
 BG,PANEL,INK,GOLD,TEAL,DIM='#0c131d','#141f2d','#edf3fa','#f6c56a','#69d9d4','#a0b2c7'
 
 def describe(items,names):
@@ -84,7 +85,7 @@ def turn(records,day):
             if not st['route'] or st['route'][-1]!=h['node']:st['route'].append(h['node'])
             if not prev:continue
             if k not in prev['heroes']:
-                log[k].append('Герой появился · '+describe(h['army'],labels()))
+                log[k].append(tr('Герой появился · ')+describe(h['army'],labels()))
                 continue
             old=prev['heroes'][k]
             if h['node']!=old['node'] or h['mp']<old['mp']:moved.append(k)
@@ -113,8 +114,8 @@ def turn(records,day):
                         if prev['battle'] or row['battle']:continue
                         stats[k]['exchanges'][who(other)][unit]-=amount
                         stats[other]['exchanges'][who(k)][unit]+=amount
-                        log[k].append(f'Передал → {who(other)} · {text}')
-                        log[other].append(f'Получил ← {who(k)} · {text}')
+                        log[k].append(f'{tr('Передал →')} {who(other)} · {text}')
+                        log[other].append(f'{tr('Получил ←')} {who(k)} · {text}')
                         change[unit]+=amount
                         plus[unit]-=amount
             for k,change in armies.items():
@@ -232,27 +233,27 @@ def cast_details(records,run,guards=()):
     single=sum(n for _,n in casts)==1
     w=row['w']
     node=None
-    label='Цель не определена'
-    cost='Расход неизвестен'
+    label=tr('Цель не определена')
+    cost=tr('Расход неизвестен')
     if 'mana' in prev and 'mana' in hero:
         delta=prev['mana']-hero['mana']
-        if delta>0:cost=('Расход ' if single else 'Всего ')+str(delta)+' маны'
+        if delta>0:cost=(tr('Расход ') if single else tr('Всего '))+str(delta)+tr(' маны')
         elif sid in ('change_use_necromancy','neutral_1_magic_mana_restore'):
-            cost='Расход 0 маны'
-            if delta<0:cost+=f' · восстановлено {-delta}'
-        elif delta<0:cost=f'Мана +{-delta}'
-        else:cost='Мана без изменений'
+            cost=tr('Расход 0 маны')
+            if delta<0:cost+=f' {tr('· восстановлено')} {-delta}'
+        elif delta<0:cost=f'{tr('Мана +')}{-delta}'
+        else:cost=tr('Мана без изменений')
     if sid in ('day_17_magic_clear_view','primal_17_magic_groundsight'):
-        label='Вся карта'
+        label=tr('Вся карта')
     elif sid in ('change_use_necromancy','neutral_magic_second_sight','neutral_magic_shadow_form',
                  'neutral_1_magic_mana_restore','night_17_magic_read_minds','night_18_magic_nairas_veil'):
         node=prev['node']
-        label='На себя' if not sid.startswith('night_') else 'Вокруг героя'
+        label=tr('На себя') if not sid.startswith('night_') else tr('Вокруг героя')
     elif single and sid in ('neutral_magic_dimension_door','neutral_magic_town_portal',
                             'neutral_1_magic_back_to_garrison','neutral_1_magic_back_to_city'):
         if hero['node']!=prev['node']:
             node=hero['node']
-            label='Клетка прибытия'
+            label=tr('Клетка прибытия')
     elif single and sid in ('neutral_1_magic_mana_transfer','space_18_magic_assemble'):
         targets=[]
         for key,h in row['heroes'].items():
@@ -265,21 +266,21 @@ def cast_details(records,run,guards=()):
         if len(targets)==1:
             node=targets[0]['node']
             name=targets[0]['sid']
-            label=labels().get(name,name)+' (по изменению)'
+            label=labels().get(name,name)+tr(' (по изменению)')
     elif single and sid=='day_18_magic_farsight' and row.get('new'):
         cells=row['new']
         xs=[n%w for n in cells]
         ys=[n//w for n in cells]
         minx,maxx,miny,maxy=min(xs),max(xs),min(ys),max(ys)
         node=min(cells,key=lambda n:(n%w-(minx+maxx)/2)**2+(n//w-(miny+maxy)/2)**2)
-        label='Центр открытой области (оценка)'
+        label=tr('Центр открытой области (оценка)')
     elif single and sid=='primal_18_magic_primordial_chaos':
         end=min(records[run['end']-1]['time'],row['time']+1.5)
         changes={(g['node'],g['start']) for g in guards if row['time']<=g['start']<=end}
         replaced={g['node'] for g in guards if (g['node'],g.get('end')) in changes}
         if len(replaced)==1:
             node=replaced.pop()
-            label='Смена охраны (по изменению)'
+            label=tr('Смена охраны (по изменению)')
     if node is not None:label+=f' [{node%w}, {node//w}]'
     return cost+' · '+label,node
 
@@ -330,7 +331,7 @@ def button(parent,text,fn,fg=INK):
     return tk.Button(parent,text=text,command=fn,bg='#213449',fg=fg,activebackground='#32526a',
                      activeforeground=INK,relief='flat',bd=0,padx=10,pady=6,font=('Segoe UI',10,'bold'),cursor='hand2')
 
-IMPORTANT=('Пандоры','Банки','Артефакты')
+IMPORTANT=(tr('Пандоры'),tr('Банки'),tr('Артефакты'))
 IMPORTANT_KIND={'Пандора':0,'Банк':1,'Артефакт':2}
 
 def important_objects(standing,bank_sizes):
@@ -372,7 +373,7 @@ class Scouting:
         self.open_battle=None
         top=tk.Frame(parent,bg=BG)
         top.pack(fill='x',padx=16,pady=8)
-        label(top,'◆   РАЗБЕЖКА',GOLD,14,True).pack(side='left')
+        label(top,tr('◆   РАЗБЕЖКА'),GOLD,14,True).pack(side='left')
         self.info=label(top,'',DIM)
         self.info.pack(side='left',padx=18)
         self.status=label(top,'',TEAL)
@@ -380,13 +381,13 @@ class Scouting:
         left=sidebar if sidebar is not None else tk.Frame(parent,bg=PANEL,width=250)
         if sidebar is None:left.pack(side='left',fill='y',padx=(12,0),pady=(0,12))
         left.pack_propagate(False)
-        self.archive_heading=label(left,'ПРОХОЖДЕНИЯ',DIM,10,True)
+        self.archive_heading=label(left,tr('ПРОХОЖДЕНИЯ'),DIM,10,True)
         self.archive_heading.pack(anchor='w',padx=12,pady=12)
         trash=tk.Frame(left,bg=PANEL)
         trash.pack(side='bottom',fill='x',padx=8,pady=8)
-        self.remove_button=button(trash,'Удалить',self.delete,'#f8a69e')
+        self.remove_button=button(trash,tr('Удалить'),self.delete,'#f8a69e')
         self.remove_button.pack(side='left')
-        self.trash_button=button(trash,'Корзина  ▾',self.restore_menu)
+        self.trash_button=button(trash,tr('Корзина  ▾'),self.restore_menu)
         self.trash_button.pack(side='right')
         style=ttk.Style(left)
         style.layout('Inset.Treeview',[('Treeview.treearea',{'sticky':'nswe'})])
@@ -415,14 +416,14 @@ class Scouting:
         heading=tk.Frame(right,bg=PANEL)
         heading.pack(fill='x',padx=12,pady=(10,3))
         from hero_doll import icon_button,SpellBook,Laws
-        self.hero=label(heading,'Герои',GOLD,14,True,anchor='w',compound='left',wraplength=219,justify='left')
+        self.hero=label(heading,tr('Герои'),GOLD,14,True,anchor='w',compound='left',wraplength=219,justify='left')
         self.hero.pack(fill='x',pady=(0,4))
         tools=tk.Frame(heading,bg=PANEL)
         tools.pack(fill='x')
         self.laws=Laws(tools,button)
         self.book=SpellBook(parent,self.icons)
-        self.book_button=button(tools,'Книга магии',self.open_book)
-        self.doll_button=button(tools,'Кукла',lambda:self.pinned_doll.hide() if self.pinned_doll.win else self.open_doll(self.key),GOLD)
+        self.book_button=button(tools,tr('Книга магии'),self.open_book)
+        self.doll_button=button(tools,tr('Кукла'),lambda:self.pinned_doll.hide() if self.pinned_doll.win else self.open_doll(self.key),GOLD)
         for btn in (self.book_button,self.doll_button):
             icon_button(btn,btn is self.book_button)
             btn.config(state='disabled')
@@ -448,7 +449,7 @@ class Scouting:
         self.important_groups=[[] for _ in IMPORTANT]
         nav=tk.Frame(right,bg=PANEL)
         nav.pack(fill='x',padx=10,pady=(6,0))
-        self.important_title=label(nav,'Важные объекты',TEAL,10,True)
+        self.important_title=label(nav,tr('Важные объекты'),TEAL,10,True)
         self.important_title.pack(anchor='w',pady=(0,3))
         tabs=tk.Frame(nav,bg=PANEL)
         tabs.pack(fill='x')
@@ -510,22 +511,22 @@ class Scouting:
         middle.pack(fill='both',expand=True,padx=10,pady=(0,12))
         bar=tk.Frame(middle,bg=PANEL)
         bar.pack(fill='x',padx=9,pady=7)
-        self.progress=label(bar,'Выберите запись',INK,11,True)
+        self.progress=label(bar,tr('Выберите запись'),INK,11,True)
         self.progress.pack(side='left')
-        for title,fn in [('+',lambda:self.magnify(1)),('−',lambda:self.magnify(-1)),('Респ',self.toggle_map)]:
+        for title,fn in [('+',lambda:self.magnify(1)),('−',lambda:self.magnify(-1)),(tr('Респ'),self.toggle_map)]:
             b=button(bar,title,fn)
             b.pack(side='right',padx=2)
-            if title=='Респ':self.scope=b
-        self.barriers=button(bar,'▲ Преграды',self.toggle_blocks,'#edc69c')
+            if title==tr('Респ'):self.scope=b
+        self.barriers=button(bar,tr('▲ Преграды'),self.toggle_blocks,'#edc69c')
         self.barriers.pack(side='right',padx=2)
-        self.guard_button=button(bar,'⚔ Охрана',self.toggle_guards,'#ff9986')
+        self.guard_button=button(bar,tr('⚔ Охрана'),self.toggle_guards,'#ff9986')
         self.guard_button.pack(side='right',padx=2)
         controls=tk.Frame(middle,bg=PANEL)
         controls.pack(side='bottom',fill='x',padx=8,pady=8)
-        for txt,fn in [('Начало',lambda:self.go(0)),('◀',lambda:self.step(-1)),('Пуск',self.toggle),('▶',lambda:self.step(1)),('Весь ход',self.summary)]:
-            b=button(controls,txt,fn,GOLD if txt=='Пуск' else INK)
+        for txt,fn in [(tr('Начало'),lambda:self.go(0)),('◀',lambda:self.step(-1)),(tr('Пуск'),self.toggle),('▶',lambda:self.step(1)),(tr('Весь ход'),self.summary)]:
+            b=button(controls,txt,fn,GOLD if txt==tr('Пуск') else INK)
             b.pack(side='left',padx=2)
-            if txt=='Пуск':self.play=b
+            if txt==tr('Пуск'):self.play=b
         self.scale=ttk.Scale(controls,from_=0,to=1,command=self.scrub)
         self.scale.pack(fill='x',expand=True,side='left',padx=(10,4))
         legend=tk.Frame(middle,bg=PANEL)
@@ -536,7 +537,7 @@ class Scouting:
         for txt,(color,sid) in FRAMES.items():
             if txt=='Усилитель':continue
             icon=self.icons.get(sid,22,'tile',color)
-            b=button(legend,' '+txt,lambda kind=txt:self.next_legend(kind),color)
+            b=button(legend,' '+tr(txt),lambda kind=txt:self.next_legend(kind),color)
             b.config(font=('Segoe UI',9),image=icon or '',compound='left',bg=PANEL,
                      padx=3,pady=2,state='disabled',disabledforeground=DIM)
             self.legend_buttons[txt]=b
@@ -626,14 +627,14 @@ class Scouting:
             self.clear_links()
             self.list.delete(*self.list.get_children())
             self.canvas.delete('all')
-            self.progress.config(text='Нет записей')
-            self.info.config(text='Откройте локальную партию для записи')
+            self.progress.config(text=tr('Нет записей'))
+            self.info.config(text=tr('Откройте локальную партию для записи'))
             self.update_important([])
             self.book.hide()
             self.laws.update(None)
             self.book_button.config(state='disabled')
             self.doll_button.config(state='disabled')
-            self.hero.config(text='Герои',image='')
+            self.hero.config(text=tr('Герои'),image='')
             self.metrics.config(text='')
             self.detail.config(state='normal')
             self.detail.delete('1.0','end')
@@ -667,7 +668,7 @@ class Scouting:
                 entries=[(d,m) for d,m in getattr(self,'entries',[]) if (d.parent==DATA/'Imports'/'Battles')==(library is self.imports)]
                 faction,hero=library.game_info(game[:2],entries)
                 heading=archive_heading(title,faction,hero,labels())
-                if len(sides[game])>1:heading=f'{title} · Игроков {len(sides[game])}'
+                if len(sides[game])>1:heading=f'{display_title(title)} {tr('· Игроков')} {len(sides[game])}'
                 g=tree.insert('','end',image=self.emblems.get(faction) or '',text=' '+heading,open=True,tags=('game',))
                 games[game]=g
                 self.nodes[g]=[]
@@ -676,12 +677,12 @@ class Scouting:
             if len(sides[game])>1:
                 info=self.library_for(p).index[p]
                 fac=info['faction']
-                player=labels().get(fac+'_name',fac) if fac else labels().get(info['hero'],'Игрок')
+                player=labels().get(fac+'_name',fac) if fac else labels().get(info['hero'],tr('Игрок'))
                 title=f'{player} · {stamp}'
             row=tree.insert(group,'end',text=title,open=True,tags=('run',))
             self.nodes[row]=[]
             for n in days:
-                leaf=tree.insert(row,'end',text=f'День {n}',open=True,tags=('day',))
+                leaf=tree.insert(row,'end',text=f'{tr('День')} {n}',open=True,tags=('day',))
                 self.nodes[leaf]=[(p,n)]
                 self.nodes[group].append((p,n))
                 self.nodes[row].append((p,n))
@@ -699,10 +700,10 @@ class Scouting:
         if not sel or sel[0] not in self.nodes:return
         rows=self.nodes[sel[0]]
         if any(p==self.active_path and n==max(self.library.index[p]['days']) for p,n in rows):
-            messagebox.showinfo('Разбежка','Идёт запись этого дня. Сначала остановите запись.',parent=self.parent)
+            messagebox.showinfo(tr('Разбежка'),tr('Идёт запись этого дня. Сначала остановите запись.'),parent=self.parent)
             return
         title=self.tree.item(sel[0],'text')
-        if not messagebox.askyesno('Удалить разбежку?',f'{title} · дней в корзину: {len(rows)}\n\nЗаписи боёв и сохранения игры останутся на месте.',parent=self.parent,default='no'):return
+        if not messagebox.askyesno(tr('Удалить разбежку?'),f'{title} {tr('· дней в корзину:')} {len(rows)}\n\n{tr('Записи боёв и сохранения игры останутся на месте.')}',parent=self.parent,default='no'):return
         p,n=rows[0]
         library=self.library_for(p)
         library.discard(library.index[p]['time']+' · '+title,rows)
@@ -715,7 +716,7 @@ class Scouting:
             self.refresh()
         for i,item in reversed(list(enumerate(self.library.trash))):
             menu.add_command(label=item['title'],command=lambda i=i:restore(i))
-        if not self.library.trash:menu.add_command(label='Корзина пуста',state='disabled')
+        if not self.library.trash:menu.add_command(label=tr('Корзина пуста'),state='disabled')
         try:menu.tk_popup(*self.parent.winfo_pointerxy())
         finally:menu.destroy()
 
@@ -791,7 +792,7 @@ class Scouting:
             for g in self.guard_log:
                 g.setdefault('ranges',bands.get(str(g['start'])+'@'+str(g['node']),{}))
         self.numbers=next(days for p,_,_,days in self.catalog if p==path)
-        self.days.config(values=[f'День {n}' for n in self.numbers])
+        self.days.config(values=[f'{tr('День')} {n}' for n in self.numbers])
         current=day if day is not None else self.numbers[-1] if follow or old_day not in self.numbers else old_day
         self.days.current(self.numbers.index(current))
         self.select_day(keep=bool(same and (keep or day is None) and old_day==current),select=select)
@@ -838,13 +839,13 @@ class Scouting:
     def stop(self):
         if self.timer:self.parent.after_cancel(self.timer)
         self.timer=None
-        self.play.config(text='Пуск')
+        self.play.config(text=tr('Пуск'))
 
     def toggle(self):
         if self.timer:self.stop();return
         if not self.runs:return
         if self.overview or self.stage>=len(self.runs):self.go(0)
-        self.play.config(text='Пауза')
+        self.play.config(text=tr('Пауза'))
         self.advance()
 
     def advance(self):
@@ -944,25 +945,25 @@ class Scouting:
             st=self.stats[k]
             sid=st['hero']['sid']
             mana=st['hero'].get('mana')
-            suffix=f' · Мана {mana}' if mana is not None else ''
-            summary='' if self.network else f"   ·   {st['mp']} ОД{suffix}"
+            suffix=f' {tr('· Мана')} {mana}' if mana is not None else ''
+            summary='' if self.network else f"   ·   {st['mp']} {tr('ОД')}{suffix}"
             self.list.insert('','end',iid=k,image=self.icons.get(sid,27,'portrait') or '',
                              text=f"  {n+1}   {labels().get(sid,sid)}{summary}")
         if self.key:
             self.list.selection_set(self.key)
             self.list.see(self.key)
-        desc='Весь ход' if self.overview else f'Этап {i} / {len(self.runs)}' if i else 'Начало хода'
-        detail='Законы фракции' if run and run.get('law_change') else '✦ '+spell_title(self.current_cast) if self.current_cast else f'+{len(self.new_cells)} клеток'
-        if run and run.get('stat_change') and not self.current_cast and not run.get('law_change'):detail='Характеристики героя'
-        if self.network:detail='Свои взаимодействия'
+        desc=tr('Весь ход') if self.overview else f'{tr('Этап')} {i} / {len(self.runs)}' if i else tr('Начало хода')
+        detail=tr('Законы фракции') if run and run.get('law_change') else '✦ '+spell_title(self.current_cast) if self.current_cast else f'+{len(self.new_cells)} {tr('клеток')}'
+        if run and run.get('stat_change') and not self.current_cast and not run.get('law_change'):detail=tr('Характеристики героя')
+        if self.network:detail=tr('Свои взаимодействия')
         self.progress.config(text=f'{desc}   ·   {detail}')
-        self.info.config(text=f"{self.records[0]['title']}   /   День {self.day}    ·    Разведано {len(self.seen)} из {len(self.zone)}  ({len(self.seen)/max(1,len(self.zone)):.1%})")
+        self.info.config(text=f"{display_title(self.records[0]['title'])}   {tr('/   День')} {self.day}    {tr('·    Разведано')} {len(self.seen)} {tr('из')} {len(self.zone)}  ({len(self.seen)/max(1,len(self.zone)):.1%})")
         if self.records[0].get('multiplayer'):
-            self.info.config(text=f"{self.records[0]['title']} · День {self.day} · Сторона {self.records[0]['owner']+1} · Открыто {len(self.seen)} клеток")
+            self.info.config(text=f"{display_title(self.records[0]['title'])} {tr('· День')} {self.day} {tr('· Сторона')} {self.records[0]['owner']+1} {tr('· Открыто')} {len(self.seen)} {tr('клеток')}")
         if self.network:
             side=self.records[0].get('owner')
-            owner=f'Сторона {side+1}' if isinstance(side,int) else 'Только свои точки'
-            self.info.config(text=f"{self.records[0]['title']} · День {self.day} · {owner}")
+            owner=f'{tr('Сторона')} {side+1}' if isinstance(side,int) else tr('Только свои точки')
+            self.info.config(text=f"{display_title(self.records[0]['title'])} {tr('· День')} {self.day} · {owner}")
         self.show_detail()
         if follow and run:
             self.canvas.center_hero(run['hero'])
@@ -1036,9 +1037,9 @@ class Scouting:
         level=self.bank_sizes.get(mark(node,sid))
         body=artifact_effect(sid) if kind=='Артефакт' else ''
         if level is not None:
-            body=f'Размер {level} из 4' if level else 'Разведано · размер не определён'
+            body=f'{tr('Размер')} {level} {tr('из 4')}' if level else tr('Разведано · размер не определён')
         elif kind=='Банк':
-            body='В записи нет данных о размере'
+            body=tr('В записи нет данных о размере')
         root=tree.winfo_toplevel()
         color=FRAMES[kind][0]
         from hero_doll import framed
@@ -1052,7 +1053,7 @@ class Scouting:
         if icon:tk.Label(tip,image=icon,bg=BG).grid(row=0,column=0,rowspan=2,padx=(9,0),pady=8)
         from banks import reward
         prize=reward(sid,level) if (node,sid) not in self.empty_banks else None
-        title=f'{kind} · {caption(sid)} ({level})' if level else caption(sid)
+        title=f'{tr(kind)} · {caption(sid)} ({level})' if level else caption(sid)
         if prize:
             unit,num,suffix=prize
             art=self.icons.get(unit,30)
@@ -1085,7 +1086,7 @@ class Scouting:
         tree.delete(*tree.get_children())
         self.important_rows.clear()
         total=sum(map(len,groups))
-        self.important_title.config(text=f'Важные объекты · {total}' if total else 'Важные объекты · нет видимых')
+        self.important_title.config(text=f'{tr('Важные объекты ·')} {total}' if total else tr('Важные объекты · нет видимых'))
         if total:self.important_grid.pack(fill='x',pady=(3,0))
         else:self.important_grid.pack_forget()
         for i,entries in enumerate(groups):
@@ -1174,31 +1175,31 @@ class Scouting:
                 width=self.records[0]['w']
                 points=[self.records[run['start']] for i,run in enumerate(self.runs,1)
                         if run['hero']==self.key and (self.overview or i<=max(1,self.stage))]
-                self.metrics.config(text=f'Подтверждённых взаимодействий: {len(points)}')
-                block('Точки героя','\n'.join(datetime.fromtimestamp(row['time']).strftime('%H:%M:%S')+
+                self.metrics.config(text=f'{tr('Подтверждённых взаимодействий:')} {len(points)}')
+                block(tr('Точки героя'),'\n'.join(datetime.fromtimestamp(row['time']).strftime('%H:%M:%S')+
                       f"  ·  [{row['point'][1]%width}, {row['point'][1]//width}]" for row in reversed(points)))
-                t.insert('end','Пунктир соединяет известные позиции. Промежуточные шаги и бои в сетевой журнал не записываются.','note')
+                t.insert('end',tr('Пунктир соединяет известные позиции. Промежуточные шаги и бои в сетевой журнал не записываются.'),'note')
                 t.config(state='disabled')
                 t.yview_moveto(0)
                 self.draw()
                 return
-            preset=f"  ·  Набор {h['preset']+1}" if h.get('preset') in (0,1,2) else ''
-            if 'mana' in h:preset=f" · Мана {h['mana']}"+preset
-            self.metrics.config(text=f"{st['mp']} ОД · Осталось {h['mp']} · {h['xp']} опыта{preset}",wraplength=146)
+            preset=f"  {tr('·  Набор')} {h['preset']+1}" if h.get('preset') in (0,1,2) else ''
+            if 'mana' in h:preset=f" {tr('· Мана')} {h['mana']}"+preset
+            self.metrics.config(text=f"{st['mp']} {tr('ОД · Осталось')} {h['mp']} · {h['xp']} {tr('опыта')}{preset}",wraplength=146)
             if self.current_cast and self.runs[self.stage-1]['hero']==self.key:
                 current=self.runs[self.stage-1]
                 block('✦ '+spell_title(self.current_cast),current.get('detail',''))
-            history=[f"Этап {i} · {spell_title(run['casts'])}\n{run.get('detail','')}"
+            history=[f"{tr('Этап')} {i} · {spell_title(run['casts'])}\n{run.get('detail','')}"
                      for i,run in enumerate(self.runs,1) if run.get('casts') and run['hero']==self.key
                      and (self.overview or i<=self.stage) and not (self.current_cast and i==self.stage)]
-            if history:block('✦ История заклинаний','\n'.join(history))
-            if st['res']:chips('Собрано за день · оценка',st['res'])
-            else:block('Собрано за день · оценка','Нет отмеченных наград')
+            if history:block(tr('✦ История заклинаний'),'\n'.join(history))
+            if st['res']:chips(tr('Собрано за день · оценка'),st['res'])
+            else:block(tr('Собрано за день · оценка'),tr('Нет отмеченных наград'))
         else:
-            self.hero.config(text='Нет героев',image='')
+            self.hero.config(text=tr('Нет героев'),image='')
             self.metrics.config(text='')
         if not self.mapstamp:
-            t.insert('end','В записи пока нет координат объектов.\n\n','note')
+            t.insert('end',tr('В записи пока нет координат объектов.\n\n'),'note')
         else:
             from banks import mark,reward
             def insert_prize(prize):
@@ -1213,12 +1214,12 @@ class Scouting:
                 level=self.bank_sizes.get(mark(n,sid))
                 if level is not None:checked.append((n,sid,level))
             if checked:
-                t.insert('end','Проверенные банки\n','head')
+                t.insert('end',tr('Проверенные банки\n'),'head')
                 for n,sid,level in checked:
                     start=t.index('end-1c')
-                    t.insert('end',caption(sid)+(f' ({level})  ' if level else ' · проверено'))
+                    t.insert('end',caption(sid)+(f' ({level})  ' if level else tr(' · проверено')))
                     prize=reward(sid,level)
-                    if (n,sid) in self.empty_banks:t.insert('end',' · Пусто')
+                    if (n,sid) in self.empty_banks:t.insert('end',tr(' · Пусто'))
                     else:insert_prize(prize)
                     link(start,[(n,sid)])
                     t.insert('end','\n')
@@ -1231,7 +1232,7 @@ class Scouting:
                 locations[sid].append((n,sid))
                 if sid.startswith('resource_') and count:resources[sid[9:]]+=count
                 else:sites[sid]+=1
-            t.insert('end',('Открыто на карте' if self.overview or self.stage else 'Видно на старте')+'\n','head')
+            t.insert('end',(tr('Открыто на карте') if self.overview or self.stage else tr('Видно на старте'))+'\n','head')
             for sid,amount in sorted(sites.most_common(),key=lambda entry:category(entry[0]) not in FRAMES):
                 start=t.index('end-1c')
                 border=AMPLIFIERS[sid][1] if sid in AMPLIFIERS else None
@@ -1247,16 +1248,16 @@ class Scouting:
                 link(start,locations[sid])
                 if category(sid)=='Артефакт':
                     t.insert('end',artifact_effect(sid)+'\n\n','note')
-            chips('Ресурсы на карте',resources,locations)
-            if not finds:t.insert('end','Новых объектов нет\n')
-            if self.partial:t.insert('end','Карта восстановлена частично. Ранее собранные объекты могут отсутствовать.\n\n','note')
+            chips(tr('Ресурсы на карте'),resources,locations)
+            if not finds:t.insert('end',tr('Новых объектов нет\n'))
+            if self.partial:t.insert('end',tr('Карта восстановлена частично. Ранее собранные объекты могут отсутствовать.\n\n'),'note')
         if self.key:
-            for title,field in [('Пополнение','gain'),('Улучшено','upgrades'),('Убыло','lost')]:
+            for title,field in [(tr('Пополнение'),'gain'),(tr('Улучшено'),'upgrades'),(tr('Убыло'),'lost')]:
                 block(title,describe(st[field],labels()))
-            block('Армия',describe(h['army'],labels()))
-        block('Все герои · прирост',describe(self.total,RES))
-        if self.guard_log is None:t.insert('end','В записи нет данных об охране.\n','note')
-        if self.partial_terrain:t.insert('end','В старой записи отмечены только занятые зданиями клетки.\n\n','note')
+            block(tr('Армия'),describe(h['army'],labels()))
+        block(tr('Все герои · прирост'),describe(self.total,RES))
+        if self.guard_log is None:t.insert('end',tr('В записи нет данных об охране.\n'),'note')
+        if self.partial_terrain:t.insert('end',tr('В старой записи отмечены только занятые зданиями клетки.\n\n'),'note')
         t.config(state='disabled')
         t.yview_moveto(0)
         self.draw()
@@ -1268,14 +1269,14 @@ class Scouting:
 
     def toggle_blocks(self):
         self.show_blocks=not self.show_blocks
-        self.barriers.config(text='▲ Преграды' if self.show_blocks else '△ Преграды',
+        self.barriers.config(text=tr('▲ Преграды') if self.show_blocks else tr('△ Преграды'),
                              fg='#edc69c' if self.show_blocks else DIM)
         self.draw()
 
     def toggle_map(self):
         self.cancel_wheel()
         self.full=not self.full
-        self.scope.config(text='Разведка' if self.full else 'Респ')
+        self.scope.config(text=tr('Разведка') if self.full else tr('Респ'))
         self.zoom=1
         self.draw()
 

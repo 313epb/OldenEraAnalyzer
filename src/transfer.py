@@ -1,3 +1,4 @@
+from localization import tr
 """Portable archive of one logger game."""
 import filecmp
 import json
@@ -27,10 +28,10 @@ def export_game(target, game, library, battles):
                 if path.name in FILES:
                     files[f'Battles/{folder.name}/{path.name}'] = path
     if not files:
-        raise ValueError('Нет записей с привязкой к партии.')
+        raise ValueError(tr('Нет записей с привязкой к партии.'))
     target = Path(target)
     if target.suffix.lower() != '.zip':
-        raise ValueError('Выберите файл с расширением .zip')
+        raise ValueError(tr('Выберите файл с расширением .zip'))
     stamps = {p:p.stat().st_mtime_ns for p in files.values()}
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         result = Path(tmp)/'game.zip'
@@ -39,13 +40,13 @@ def export_game(target, game, library, battles):
             for name, path in files.items():
                 z.write(path,name)
         if any(p.stat().st_mtime_ns != stamp for p,stamp in stamps.items()):
-            raise ValueError('Запись изменилась во время экспорта. Повторите после остановки записи.')
+            raise ValueError(tr('Запись изменилась во время экспорта. Повторите после остановки записи.'))
         result.replace(target)
 
 
 def check(ok):
     if not ok:
-        raise ValueError('Архив повреждён или содержит данные другой партии.')
+        raise ValueError(tr('Архив повреждён или содержит данные другой партии.'))
 
 
 def import_game(source, scouting, battles):
@@ -101,10 +102,10 @@ def import_game(source, scouting, battles):
             dest = (scouting if root=='scouting' else battles)/rel
             src = stage/name
             if dest.parent.is_symlink() or dest.parent.is_junction() or dest.is_symlink():
-                raise ValueError('Недопустимый путь записи')
+                raise ValueError(tr('Недопустимый путь записи'))
             if dest.exists():
                 if not filecmp.cmp(src,dest,shallow=False):
-                    raise ValueError(f'Отличается локальная запись {rel}. Импорт отменён.')
+                    raise ValueError(f'{tr('Отличается локальная запись')} {rel}{tr('. Импорт отменён.')}')
             else:
                 pending.append((src,dest))
         written, created = [], []

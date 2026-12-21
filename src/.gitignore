@@ -50,6 +50,7 @@
 !/Logger.ico
 !/Launcher.cs
 !/app_paths.py
+!/localization.py
 !/docs/
 !/docs/adventure.png
 !/docs/battle.png

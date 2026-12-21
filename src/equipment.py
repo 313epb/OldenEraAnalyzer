@@ -1,3 +1,4 @@
+from localization import tr
 """The equipped hero_doll container, in the order of the game's slot definitions."""
 from functools import lru_cache
 import gzip
@@ -151,6 +152,6 @@ def saved_equipment(seed,day,stamp,sid,identity=None):
             if not state or state[:2]!=(str(seed),day):continue
             entry=state[2].get(sid)
             if not entry or (identity is not None and entry[0]!=identity):return None
-            prefix=f'Набор {entry[2]+1} · ' if entry[2] in (0,1,2) else ''
-            return entry[1],prefix+time.strftime('По сохранению · %H:%M:%S',time.localtime(t)),entry[3]
+            prefix=f'{tr('Набор')} {entry[2]+1} · ' if entry[2] in (0,1,2) else ''
+            return entry[1],prefix+time.strftime(tr('По сохранению · %H:%M:%S'),time.localtime(t)),entry[3]
         except (ValueError,KeyError,IndexError,TypeError,EOFError,OSError):continue

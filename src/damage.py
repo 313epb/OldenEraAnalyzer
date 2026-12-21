@@ -1,3 +1,4 @@
+from localization import tr
 """Estimates for ordinary single-cell attacks. No UI/hover input."""
 import json, zipfile
 from functools import lru_cache
@@ -116,23 +117,23 @@ def report(folder):
 
 def write_table(path,frame):
     a=frame.get("active")
-    lines=[f"Активный отряд #{a} · обычная атака (оценка)", "Цель | Вид | Клетка удара | Урон | Погибнет | Риск ответки"]
+    lines=[f"{tr('Активный отряд #')}{a} {tr('· обычная атака (оценка)')}", tr("Цель | Вид | Клетка удара | Урон | Погибнет | Риск ответки")]
     for row in frame["predictions"]:
-        mode="Выстрел" if row["mode"]=="shoot" else "Ближний бой"
-        risk="Возможна" if row.get("counter_possible") else "—"
+        mode=tr("Выстрел") if row["mode"]=="shoot" else tr("Ближний бой")
+        risk=tr("Возможна") if row.get("counter_possible") else "—"
         dmg,kills=["–".join(map(str,row[k])) for k in ("damage","kills")]
         if 'lucky_damage' in row:
-            dmg+=' (удача '+'–'.join(map(str,row['lucky_damage']))+')'
+            dmg+=tr(' (удача ')+'–'.join(map(str,row['lucky_damage']))+')'
         if row.get('counter_possible') is False and any(t['uid']==row['target'] and t.get('shackled') for t in frame['units']):
-            risk='Оковы'
+            risk=tr('Оковы')
         if row.get('counter_possible'):
-            risk='–'.join(map(str,row['retaliation']))+' HP, потери '+'–'.join(map(str,row['losses']))
+            risk='–'.join(map(str,row['retaliation']))+tr(' HP, потери ')+'–'.join(map(str,row['losses']))
             if row['wipe_possible']:risk+=' (!)'
         if row.get('follow_up',[0,0])[1]:
             dmg+=' + '+'–'.join(map(str,row['follow_up']))
             kills='–'.join(map(str,row['total_kills']))
         lines.append(f"#{row['target']} | {mode} | {tuple(row['from_cell'])} | {dmg} | {kills} | {risk}")
-    if not frame["predictions"]:lines.append("Модель не нашла обычных атак.")
+    if not frame["predictions"]:lines.append(tr("Модель не нашла обычных атак."))
     path.write_text("\n".join(lines)+"\n",encoding="utf-8-sig")
 
 

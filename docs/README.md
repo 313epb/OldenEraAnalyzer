@@ -1,4 +1,6 @@
-# Logger для Heroes of Might and Magic: Olden Era
+# Logger · Heroes of Might and Magic: Olden Era
+
+[English guide](#english-guide) · Выберите **Язык / Language → English** и перезапустите Logger, чтобы сменить язык.
 
 Logger записывает маршрут героев и ручные бои. После партии можно пройти день по действиям, проверить, где потрачены очки движения, и сравнить свою разбежку с записью соперника.
 
@@ -29,3 +31,17 @@ Logger записывает маршрут героев и ручные бои. 
 ![Поле боя, очередь инициативы и журнал действий](battle.png)
 
 Неофициальный фанатский проект. Название игры и игровые изображения принадлежат их правообладателям.
+
+## English guide
+
+[Download Logger for Windows x64](https://github.com/313epb/OldenEraLogger/releases/latest/download/OldenEra-Win64.zip)
+
+1. Extract the ZIP and open **Logger.exe**. If asked, select the folder containing HeroesOldenEra.exe.
+2. Select **Язык / Language → English**, then restart Logger. Your recordings stay in place.
+3. Start Olden Era, click **Select process** in Logger and choose your game. Wait for the recording indicator before your first move.
+
+**Adventure** shows your route by day. Double-click a hero to center the map. Click a key object to find it. Hover over equipment, spells and laws for details.
+
+**Battle** lets you replay a manual battle by action or frame. The original battle log retains the language of the recording.
+
+**Multiplayer** records your side only. If full recording is unavailable, you may see only object interactions. After the match, use **Game → Export selected game** to share a ZIP. Use **Game → Import game** to load either player's recording. With both sides available, click a portrait to switch sides on the same day.
