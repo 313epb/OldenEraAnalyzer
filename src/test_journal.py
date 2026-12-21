@@ -83,15 +83,16 @@ class JournalTests(unittest.TestCase):
     def test_bank_preview_hides_quantity(self):
         import banks
         from unittest.mock import patch
-        table={('jousting_range',None):('sunlight_cavalry',None,''),
-               ('jousting_range',2):('sunlight_cavalry',8,''),
-               ('barracks_unfrozen_5',None):('succubus',3,' в неделю')}
-        with patch.object(banks,'rewards',return_value=table):
-            for level in (None,0):
-                self.assertEqual(banks.reward('jousting_range',level),('sunlight_cavalry',None,''))
-            self.assertEqual(banks.reward('jousting_range',2),('sunlight_cavalry',8,''))
-            self.assertEqual(banks.reward('barracks_unfrozen_5'),('succubus',3,' в неделю'))
-            self.assertEqual(banks.reward('barracks_unfrozen_5',stock=0),('succubus',0,' доступно'))
+        for lang,weekly,available in [('ru',' в неделю',' доступно'),('en',' per week',' available')]:
+            table={('jousting_range',None):('sunlight_cavalry',None,''),
+                   ('jousting_range',2):('sunlight_cavalry',8,''),
+                   ('barracks_unfrozen_5',None):('succubus',3,weekly)}
+            with self.subTest(lang=lang),patch('localization.LANG',lang),patch.object(banks,'rewards',return_value=table):
+                for level in (None,0):
+                    self.assertEqual(banks.reward('jousting_range',level),('sunlight_cavalry',None,''))
+                self.assertEqual(banks.reward('jousting_range',2),('sunlight_cavalry',8,''))
+                self.assertEqual(banks.reward('barracks_unfrozen_5'),('succubus',3,weekly))
+                self.assertEqual(banks.reward('barracks_unfrozen_5',stock=0),('succubus',0,available))
 
     def test_visited_empty_requires_local_visit_and_no_garrison(self):
         import banks,sys
@@ -134,7 +135,9 @@ class JournalTests(unittest.TestCase):
         from unittest.mock import patch
         with patch('hero_doll.world_ids',return_value={'map'}):
             hero=dict(world_spells=['unused','map'],spells=[['map',1,True],['battle',2,True]])
-            self.assertEqual(book_pages(hero),({'unused':'','map':'Ур. 1'},{'battle':'Ур. 2'}))
+            for lang,level in [('ru','Ур.'),('en','Lv.')]:
+                with self.subTest(lang=lang),patch('localization.LANG',lang):
+                    self.assertEqual(book_pages(hero),({'unused':'','map':level+' 1'},{'battle':level+' 2'}))
             self.assertEqual(book_pages({'magic':{'old':[1,2]}}),({'old':''},{}))
 
     def test_lossless_history(self):
@@ -349,20 +352,24 @@ class LoggerTests(unittest.TestCase):
 
     def test_mana_and_targets(self):
         from scouting import cast_details
-        a=dict(sid='h',node=11,mana=30)
-        b=dict(a,node=35,mana=16)
-        frames=[dict(heroes={'h':hero},w=10,time=i,new=[]) for i,hero in enumerate((a,b))]
-        run=dict(hero='h',start=1,end=2,casts=[('neutral_magic_dimension_door',1)])
-        detail,target=cast_details(frames,run)
-        self.assertEqual(target,35)
-        self.assertIn('14 маны',detail)
-        self.assertIn('[5, 3]',detail)
-        run['casts']=[('change_use_necromancy',1)]
-        b.update(a)
-        self.assertEqual(cast_details(frames,run),('Расход 0 маны · На себя [1, 1]',11))
-        del a['mana']
-        run['casts']=[('space_17_magic_reinforcements',1)]
-        self.assertEqual(cast_details(frames,run),('Расход неизвестен · Цель не определена',None))
+        from unittest.mock import patch
+        cases=[
+            ('ru','Расход 14 маны · Клетка прибытия [5, 3]','Расход 0 маны · На себя [1, 1]','Расход неизвестен · Цель не определена'),
+            ('en','Cost 14 mana · Destination [5, 3]','Cost 0 mana · Self [1, 1]','Unknown cost · Unknown target'),
+        ]
+        for lang,destination,on_self,unknown in cases:
+            with self.subTest(lang=lang),patch('localization.LANG',lang):
+                a=dict(sid='h',node=11,mana=30)
+                b=dict(a,node=35,mana=16)
+                frames=[dict(heroes={'h':hero},w=10,time=i,new=[]) for i,hero in enumerate((a,b))]
+                run=dict(hero='h',start=1,end=2,casts=[('neutral_magic_dimension_door',1)])
+                self.assertEqual(cast_details(frames,run),(destination,35))
+                run['casts']=[('change_use_necromancy',1)]
+                b.update(a)
+                self.assertEqual(cast_details(frames,run),(on_self,11))
+                del a['mana']
+                run['casts']=[('space_17_magic_reinforcements',1)]
+                self.assertEqual(cast_details(frames,run),(unknown,None))
 
     def test_world_spell_counter(self):
         from scouting import movements
