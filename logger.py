@@ -456,14 +456,18 @@ class App:
                 except (KeyError,ValueError,TypeError,OSError,OverflowError):start=None
                 matches=[]
                 pending_matches=[]
+                imported_days=[]
                 for candidate in by_day.get((game,day),()):
                     info=scout.library_for(candidate[1]).index[candidate[1]]
                     if info['owner']!=meta.get('owner'):continue
+                    if d.parent==IMPORTED_BATTLES:imported_days.append(candidate)
                     lo,hi=info['intervals'][day]
                     pending=info.get('last_day')==day and info.get('pending_battle')
                     if battle_in_day(start,lo,hi,pending):
                         (pending_matches if start>hi else matches).append(candidate)
                 matches.extend(pending_matches)
+                # A partial map recording may end well before the exported fight.
+                if not matches and len(imported_days)==1:matches=imported_days
                 key=matches[0] if matches else (game,None,day)
                 if game not in scout.groups:
                     fac,heading=game_heading(meta)
@@ -662,7 +666,7 @@ class App:
         path=filedialog.askopenfilename(parent=self.w,title=tr('Импорт партии'),filetypes=[('ZIP','*.zip')])
         if not path:return
         try:
-            game,count=import_game(path,self.scouting.imports.root,IMPORTED_BATTLES)
+            game,count,fights=import_game(path,self.scouting.imports.root,IMPORTED_BATTLES,with_counts=True)
             self.follow=False
             self.scan()
             node=self.scouting.groups.get(game+('import',))
@@ -676,7 +680,7 @@ class App:
             messagebox.showerror(tr('Ошибка импорта'),str(err),parent=self.w)
             return
         result=f'{tr('Добавлено файлов:')} {count}' if count else tr('Все записи уже есть в архиве.')
-        messagebox.showinfo(tr('Импорт партии'),f'{display_title(game[0])} · {game[1]}\n{result}',parent=self.w)
+        messagebox.showinfo(tr('Импорт партии'),f'{display_title(game[0])} · {game[1]}\n{tr('Боёв в архиве:')} {fights}\n{result}',parent=self.w)
 
     def trash_menu(self):
         if hasattr(self,'trash_popup'):self.trash_popup.destroy()

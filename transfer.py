@@ -49,7 +49,7 @@ def check(ok):
         raise ValueError(tr('Архив повреждён или содержит данные другой партии.'))
 
 
-def import_game(source, scouting, battles):
+def import_game(source, scouting, battles, *, with_counts=False):
     from scout_archive import Library
     from scout_journal import unpack_payload
     scouting.mkdir(parents=True,exist_ok=True)
@@ -123,6 +123,6 @@ def import_game(source, scouting, battles):
             for d in created:
                 d.rmdir()
             raise
-        return game,len(written)
+        return (game,len(written),len(fights)) if with_counts else (game,len(written))
 
 
