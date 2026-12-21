@@ -1,4 +1,4 @@
-from localization import LANG,tr,language_menu,display_title
+from localization import LANG,tr,language_menu,display_title,display_event,trash_title
 from app_paths import DATA, APP
 import game_process
 """Native viewer for local combat recordings. Monitor local manual battles while open."""
@@ -694,7 +694,7 @@ class App:
         if library.trash:
             menu.add_command(label=tr('Восстановить разбежку'),state='disabled')
             for i,item in reversed(list(enumerate(library.trash))):
-                menu.add_command(label=item['title'],command=lambda i=i:restore_attempt(i))
+                menu.add_command(label=trash_title(item['title']),command=lambda i=i:restore_attempt(i))
             menu.add_separator()
         menu.add_command(label=tr('Восстановить бой'),state='disabled')
         for d in sorted((root/'Trash').glob('Direct-*'),reverse=True):
@@ -765,7 +765,7 @@ class App:
         self.log.delete(0,'end');self.logmap=[]
         import textwrap
         for n,text in enumerate(r.log,1):
-            for j,part in enumerate(textwrap.wrap(text[13:].strip(),40)):
+            for j,part in enumerate(textwrap.wrap(display_event(text)[13:].strip(),40)):
                 self.log.insert('end',(f'{n:3} ' if not j else '    ')+part)
                 self.log.itemconfig('end',fg=BLUE if ('Игрок' in text or 'Player:' in text) else RED)
                 self.logmap.append(n)
@@ -892,7 +892,7 @@ class App:
             if action['kind'] in ('wait','skip') and ',' in who:who=tr('Отрядов: ')+str(who.count(',')+1)
             text='  •  '.join(x for x in (who,action['title']) if x)
             if action['summary']:text+='\n'+action['summary']
-        else:text=r.log[n-1] if 0<n<=len(r.log) else tr('Начало записи')
+        else:text=display_event(r.log[n-1]) if 0<n<=len(r.log) else tr('Начало записи')
         self.event.config(text=text,wraplength=max(320,self.board.winfo_width()-146))
         self.log.selection_clear(0,'end')
         if n in self.logmap:
@@ -1495,7 +1495,7 @@ if __name__=='__main__':
         import game_assets
     except FileNotFoundError:
         root.withdraw()
-        folder=filedialog.askdirectory(title='Укажите папку игры / Select the folder containing HeroesOldenEra.exe',parent=root)
+        folder=filedialog.askdirectory(title=tr('Укажите папку с HeroesOldenEra.exe'),parent=root)
         if not folder:sys.exit(0)
         if not (Path(folder)/game_process.CORE).is_file():
             messagebox.showerror('Olden Era',tr('Не найден Core.zip. Запустите игру и откройте Logger заново.'))

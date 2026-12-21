@@ -1,6 +1,7 @@
 """Viewer language is fixed for the session. Never translate persisted identifiers."""
 from app_paths import DATA
 from functools import lru_cache
+import re
 
 SETTING=DATA/'language.txt'
 
@@ -21,14 +22,14 @@ def tr(text):
 
 def display_title(title):
     if LANG=='en' and title.endswith(' · Сеть'):
-        return title.removesuffix(' · Сеть')+' · Multiplayer'
+        return display_title(title.removesuffix(' · Сеть'))+' · Multiplayer'
     return tr(title) if title in ('Карта','Без привязки') else title
 
 def language_menu(bar,root):
     import tkinter as tk
     from tkinter import messagebox
     menu=tk.Menu(bar,tearoff=False)
-    bar.add_cascade(label='Язык / Language',menu=menu)
+    bar.add_cascade(label='Language' if LANG=='en' else 'Язык / Language',menu=menu)
     menu.choice=tk.StringVar(root,value=LANG)
     def choose():
         value=menu.choice.get()
@@ -52,23 +53,81 @@ def game_text(lang):
     try:
         from game_assets import z
         prefix='Lang/'+('english' if lang=='en' else 'russian')+'/texts/'
-        return {x['sid']:x['text'] for n in z.namelist() if n.startswith(prefix) and n.endswith('.json')
+        tokens={x['sid']:x['text'] for n in z.namelist() if n.startswith(prefix) and n.endswith('.json')
                 for x in json.loads(z.read(n).decode('utf-8-sig'),strict=False)['tokens']}
     except (OSError,ValueError,IndexError):return {}
+    if lang=='en':
+        for key in ('fraction_law_nature_5_desc_new','alt_text_magic_max_level','battle_log_side_hero_abilities_locked'):
+            if key not in tokens:continue
+            text=tokens[key].replace('сounterattack','counterattack').replace('abiltiies','abilities')
+            if key=='alt_text_magic_max_level' and 'Доступно только' in text:
+                text='[ Requires the relevant magic school skill ]'
+            tokens[key]=text
+    return tokens
 
 @lru_cache(maxsize=1)
 def translated_names():
     source=game_text('ru')
     target=game_text('en')
     return {value:target[key] for key,value in source.items()
-            if key in target and len(value)<=90 and (key.endswith('_name') or '_hero_' in key)}
+            if key in target and len(value)<=90 and ('_name' in key or '_hero_' in key or key.startswith('battle_log_'))}
 
 def display_name(text):
     if LANG!='en' or not text:return text
     name,sep,count=text.partition(' (')
     return translated_names().get(name,name)+sep+count
 
+def display_number(value):
+    text=f'{value:g}'
+    return text if LANG=='en' else text.replace('.',',')
+
+def trash_title(title):
+    if LANG!='en':return title
+    # Older trash entries store a rendered heading, including the original date.
+    parts=re.split(r'( · | - )',title)
+    for i in range(0,len(parts),2):
+        part=parts[i]
+        if part=='Сеть':parts[i]='Multiplayer'
+        elif re.fullmatch(r'День \d+\s*',part):parts[i]=part.replace('День','Day')
+        elif re.fullmatch(r'Игроков \d+',part):parts[i]=part.replace('Игроков','Players')
+        elif part=='только бои':parts[i]=tr('·  только бои').lstrip('· ')
+        else:parts[i]=display_name(display_title(part))
+    return ''.join(parts)
+
+@lru_cache(maxsize=1)
+def battle_templates():
+    """Match the game's own localized event formats by shared token ID."""
+    target=game_text('en')
+    rules=[]
+    sides={}
+    for key,text in game_text('ru').items():
+        if not key.startswith('battle_log_') or key not in target:continue
+        if '{0}' not in text:
+            sides[text]=target[key]
+            continue
+        parts=re.split(r'\{(\d+)\}',' '.join(text.split()))
+        # Only capture nonempty fields. Keep braces in player names literal.
+        pattern='(.+?)'.join(map(re.escape,parts[::2]))
+        rules.append((re.compile(pattern),parts[1::2],target[key]))
+    return sides,rules
+
+def display_event(line):
+    """Localize the view only. Keep the original timestamp and event for analysis."""
+    if LANG!='en' or not re.search('[а-яА-ЯёЁ]',line):return line
+    side,sep,message=line[13:].partition(': ')
+    if not sep:return line
+    message=' '.join(message.split())
+    sides,rules=battle_templates()
+    for pattern,indices,english in rules:
+        match=pattern.fullmatch(message)
+        if not match:continue
+        fields={i:display_name(value) for i,value in zip(indices,match.groups())}
+        translated=re.sub(r'\{(\d+)\}',lambda m:fields.get(m[1],m[0]),english)
+        return line[:13]+sides.get(side,side)+sep+translated
+    return line
+
 EN={
+    'Укажите папку с HeroesOldenEra.exe': 'Select the folder containing HeroesOldenEra.exe',
     'Не найден Core.zip. Запустите игру и откройте Logger заново.': 'Core.zip not found. Start the game and reopen Logger.',
     'Проверяю журнал…': 'Checking log…',
     'Сохранено • жду боя': 'Saved • Waiting for battle',
@@ -94,18 +153,18 @@ EN={
     'Ожидаю партию': 'Waiting for a game',
     'Запись заблокирована · читы, конец игры или режим не подтверждён': 'Recording blocked · Cheats, game over or unverified mode',
     'Выбрать процесс…': 'Select process…',
-    'Запись открыта в другом окне': 'Recording open in another window',
+    'Запись открыта в другом окне': 'Recording in another window',
     'Эту игру уже записывает другой процесс': 'Another process is recording this game',
     'Запись остановлена · не удалось подтвердить продолжение журнала': 'Recording stopped · Could not verify previous recording',
     'Подключение к бою…': 'Connecting to battle…',
     'Обновить': 'Refresh',
-    'Общий журнал. Оставьте открытой одну копию игры.': 'Shared log. Keep only one instance open.',
+    'Общий журнал. Оставьте открытой одну копию игры.': 'Game instances share a log. Keep only one open.',
     'Запустите HeroesOldenEra.exe и нажмите «Обновить».': 'Start HeroesOldenEra.exe and click Refresh.',
     'Стоп · PID': 'Stop · PID',
     'Эту игру уже записывает другое окно Logger.': 'Another Logger window is recording this game.',
     'Запись уже идёт': 'Already recording',
     'Запись недоступна': 'Recording unavailable',
-    'Выберите игру. В сети записываются свои герои и бои.': 'Select a game. Multiplayer records only your heroes and battles.',
+    'Выберите игру. В сети записываются свои герои и бои.': 'Select a game window. In multiplayer, Logger records only your heroes and battles.',
     'Выбор процесса Olden Era': 'Select Olden Era process',
     'Очередь не записана': 'Initiative order unavailable',
     '·  Прокрутка колесом': '· Scroll with wheel',
@@ -203,7 +262,7 @@ EN={
     'Выберите отряд для просмотра характеристик. Числа на поле — количество существ.': 'Select a stack to see its stats. Numbers show stack sizes.',
     'Оценка обычной атаки. Выберите строку, чтобы увидеть направление. ! — риск потерять весь стек.': 'Select a basic attack to see its direction. ! means the entire stack could be lost.',
     'ПРОХОЖДЕНИЯ': 'RECORDINGS',
-    'БОИ ЗА ДЕНЬ': 'BATTLES TODAY',
+    'БОИ ЗА ДЕНЬ': 'BATTLES FOR THE DAY',
     'Нет записи': 'No recording',
     'Запись боя недоступна. Проверьте корзину боёв.': 'Battle unavailable. Check the trash.',
     'Боёвка': 'Battle',
@@ -285,12 +344,12 @@ EN={
     'Идёт запись этого дня. Сначала остановите запись.': 'This day is being recorded. Stop recording first.',
     '· Игроков': '· Players',
     'Герои': 'Heroes',
-    'Откройте локальную партию для записи': 'Open a local game to record it',
+    'Откройте локальную партию для записи': 'Start or load a game to begin recording',
     'Нет записей': 'No recordings',
     'Усилитель': 'Amplifier',
     '⚔ Охрана': '⚔ Guards',
     'Выберите запись': 'Select a recording',
-    'Пандора': 'Pandora',
+    'Пандора': "Pandora’s Box",
     'Важные объекты': 'Key objects',
     'Кукла': 'Equipment',
     'Корзина  ▾': 'Trash  ▾',
@@ -298,7 +357,7 @@ EN={
     '◆   РАЗБЕЖКА': '◆   ADVENTURE',
     'Артефакты': 'Artifacts',
     'Банки': 'Banks',
-    'Пандоры': 'Pandoras',
+    'Пандоры': "Pandora’s Boxes",
     'Смена охраны (по изменению)': 'Guard changed (inferred)',
     'Центр открытой области (оценка)': 'Revealed area center (estimate)',
     '(по изменению)': '(inferred)',
@@ -454,10 +513,10 @@ EN={
     'По другой цели верхняя граница урона выше.': 'Another target has higher maximum damage.',
     'Цель ожидает хода.': 'Target is waiting.',
     'Есть шанс уничтожить весь отряд.': 'The entire stack could be destroyed.',
-    'Даже минимального урона хватает на весь отряд.': 'Minimum damage can wipe out the stack.',
+    'Даже минимального урона хватает на весь отряд.': 'Even minimum damage will destroy the stack.',
     'Модель не ожидает ответного удара.': 'No retaliation expected.',
     'Единственная доступная цель обычной атаки.': 'Only available basic attack target.',
-    'Цель и клетка\tУрон\tПогибнет\tОтвет, HP\tПотери ИИ': 'Target and hex\tDamage\tKills\tReturn HP\tAI losses',
+    'Цель и клетка\tУрон\tПогибнет\tОтвет, HP\tПотери ИИ': 'Target and hex\tDamage\tKills\tRetaliation\tAI losses',
     'Обычная атака · оценка по всем доступным клеткам удара': 'Basic attack · Estimates across all reachable attack hexes',
     'Выше в списке — выгоднее обмен для ИИ по модели. Учитываем ценность потерь, урон и риск ответа.': 'Higher rows indicate better trades for the AI based on losses, damage and retaliation risk.',
     'Прогноз  →': 'Prediction →',

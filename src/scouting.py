@@ -1,4 +1,4 @@
-from localization import tr,display_title
+from localization import tr,display_title,trash_title
 from app_paths import DATA, APP
 """View recorded local adventure samples, with per-hero turn summaries."""
 import json, tkinter as tk
@@ -715,7 +715,7 @@ class Scouting:
             self.library.restore(i)
             self.refresh()
         for i,item in reversed(list(enumerate(self.library.trash))):
-            menu.add_command(label=item['title'],command=lambda i=i:restore(i))
+            menu.add_command(label=trash_title(item['title']),command=lambda i=i:restore(i))
         if not self.library.trash:menu.add_command(label=tr('Корзина пуста'),state='disabled')
         try:menu.tk_popup(*self.parent.winfo_pointerxy())
         finally:menu.destroy()
