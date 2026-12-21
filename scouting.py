@@ -132,7 +132,7 @@ def turn(records,day):
 
 
 from tkinter import messagebox
-from scout_archive import Library
+from scout_archive import Library,battle_in_day
 from scout_icons import Icons
 from factions import FACTIONS
 from scout_map import Map,caption,bounds,FRAMES,category,AMPLIFIERS
@@ -198,7 +198,8 @@ def battle_links(records,day,entries):
                 or not meta.get('start')):continue
         try:stamp=datetime.fromisoformat(meta['start']).timestamp()
         except (OSError,ValueError,TypeError,OverflowError):continue
-        if not rows[0]['time']<=stamp<=rows[-1]['time']:continue
+        pending=rows[-1] is records[-1] and rows[-1].get('battle')
+        if not battle_in_day(stamp,rows[0]['time'],rows[-1]['time'],pending):continue
         row=next(r for r in reversed(rows) if r['time']<=stamp)
         sid=row['heroes'].get(row['active'],{}).get('sid','')
         links.append((stamp,folder,labels().get(sid,sid)))
