@@ -68,6 +68,14 @@ def warm_battle_ui():
   except (OSError,ValueError,RuntimeError):pass
 
 def prepare_log(result):
+ # Activation may precede the presenter. Retry the normal UI pools before
+ # committing to a full scan that could pass the presenter before it exists.
+ for delay in (0,.12,.35):
+  if delay:time.sleep(delay)
+  try:
+   result.append(find(quick=True))
+   return
+  except (OSError,ValueError,RuntimeError):pass
  try:result.append(find())
  except (OSError,ValueError,RuntimeError) as err:result.append(err)
 
@@ -115,7 +123,8 @@ def record(b=0):
  require_play(world)
  panels=[]
  logs=[]
- if info and not info.get('multiplayer') and getattr(session.session,'local',False) is True:
+ # Network battles reach here only after ticket, owner and world validation.
+ if info and (info.get('multiplayer') or getattr(session.session,'local',False) is True):
     import threading
     threading.Thread(target=prepare_tactics,args=(panels,),daemon=True).start()
     threading.Thread(target=prepare_log,args=(logs,),daemon=True).start()
